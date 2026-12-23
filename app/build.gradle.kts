@@ -10,11 +10,11 @@ plugins {
 }
 
 android {
-  namespace = "com.kidgamer0022.supernova"
+  namespace = "com.kidgamer0022.vexora.vfx.pro"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
-    applicationId = "com.kidgamer0022.supernova"
+    applicationId = "com.kidgamer0022.vexora.vfx.pro"
     minSdk = 24
     targetSdk = 36
     versionCode = 1

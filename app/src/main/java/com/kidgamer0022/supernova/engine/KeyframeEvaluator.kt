@@ -141,10 +141,14 @@ object KeyframeEvaluator {
         }
         val totalSourceSpan = (dur * safeSpeed).toLong().coerceAtLeast(1L)
         val clamped = scaledMs.coerceAtLeast(0L)
+        val multiCamOffset = clip.multiCamConfig?.let { mc ->
+            mc.angles.getOrNull(mc.activeAngleIndex)?.syncOffsetMs ?: 0L
+        } ?: 0L
+        val shifted = (clamped + multiCamOffset).coerceAtLeast(0L)
         return if (clip.isReversed) {
-            (totalSourceSpan - clamped.coerceAtMost(totalSourceSpan)).coerceIn(0L, totalSourceSpan)
+            (totalSourceSpan - clamped.coerceAtMost(totalSourceSpan) + multiCamOffset).coerceAtLeast(0L)
         } else {
-            clamped
+            shifted
         }
     }
 
@@ -281,12 +285,40 @@ object KeyframeEvaluator {
         val pivX = interpolate(clip.keyframeTracks[AnimatableProperty.PIVOT_X], relTime, clip.baseTransform.pivotX)
         val pivY = interpolate(clip.keyframeTracks[AnimatableProperty.PIVOT_Y], relTime, clip.baseTransform.pivotY)
 
+        var stabDx = 0f
+        var stabDy = 0f
+        var stabZoom = 1f
+        val stab = clip.stabilizationConfig
+        if (stab != null && stab.enabled) {
+            stabZoom = stab.cropZoom.coerceIn(1.0f, 1.35f)
+            val offsets = stab.offsets
+            if (offsets.isNotEmpty()) {
+                val clampedRel = relTime.coerceIn(offsets.first().timeMs, offsets.last().timeMs)
+                var sx = offsets.first().shiftX
+                var sy = offsets.first().shiftY
+                for (i in 0 until offsets.lastIndex) {
+                    val a = offsets[i]
+                    val b = offsets[i + 1]
+                    if (clampedRel in a.timeMs..b.timeMs) {
+                        val span = (b.timeMs - a.timeMs).toFloat().coerceAtLeast(1f)
+                        val t = ((clampedRel - a.timeMs) / span).coerceIn(0f, 1f)
+                        sx = a.shiftX + (b.shiftX - a.shiftX) * t
+                        sy = a.shiftY + (b.shiftY - a.shiftY) * t
+                        break
+                    }
+                }
+                val gain = stab.strength.coerceIn(0f, 1f)
+                stabDx = sx * gain
+                stabDy = sy * gain
+            }
+        }
+
         return TransformState(
-            positionX = posX,
-            positionY = posY,
+            positionX = posX + stabDx,
+            positionY = posY + stabDy,
             positionZ = posZ,
-            scaleX = scaleX,
-            scaleY = scaleY,
+            scaleX = scaleX * stabZoom,
+            scaleY = scaleY * stabZoom,
             flipX = clip.baseTransform.flipX,
             flipY = clip.baseTransform.flipY,
             rotation = rot,

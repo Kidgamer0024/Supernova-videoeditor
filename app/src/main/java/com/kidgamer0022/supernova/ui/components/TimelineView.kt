@@ -1521,6 +1521,32 @@ private fun TrackRow(
                                 )
                             }
 
+                            if (clip.markers.isNotEmpty()) {
+                                clip.markers.forEach { marker ->
+                                    val xDp = ((marker.timeMs.coerceIn(0L, clip.durationMs)) / 1000f * pxPerSecond).dp
+                                    Row(
+                                        modifier = Modifier
+                                            .align(Alignment.TopStart)
+                                            .offset(x = xDp, y = 0.dp)
+                                            .background(Color(marker.colorHex).copy(alpha = 0.92f), RoundedCornerShape(bottomEnd = 4.dp, bottomStart = 1.dp))
+                                            .clickable {
+                                                onSelectClip(clip.id)
+                                                onSeek(effectiveStartMs + marker.timeMs)
+                                            }
+                                            .padding(horizontal = 3.dp, vertical = 1.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = marker.name.take(10),
+                                            color = Color.Black,
+                                            fontSize = 7.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+
                             // Interactive Effects Strip in Timeline: allows moving effect & adjusting duration via left/right arrows
                             if (clip.effects.isNotEmpty()) {
                                 val activeEffects = clip.effects.filter { it.isEnabled }

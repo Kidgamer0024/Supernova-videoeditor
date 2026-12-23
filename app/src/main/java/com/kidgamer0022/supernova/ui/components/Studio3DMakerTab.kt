@@ -205,6 +205,7 @@ fun Studio3DMakerTab(
     var showAddObjectDialog by remember { mutableStateOf(false) }
     var proSettings by remember { mutableStateOf(Studio3DProSettings()) }
     var activePro3DTab by remember { mutableStateOf<Pro3DTab?>(null) }
+    var activeStudio3DProModal by remember { mutableStateOf<com.kidgamer0022.supernova.ui.components.studio3d.Studio3DProModal?>(null) }
     var particleTimeSec by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(proSettings.particles.preset, proSettings.volumetricLightIntensity) {
@@ -506,6 +507,7 @@ fun Studio3DMakerTab(
             Studio3DSideToolbox(
                 activeTab = activeToolboxTab,
                 onSelectTab = { activeToolboxTab = it },
+                onOpenStudio3DProModal = { activeStudio3DProModal = it },
                 sceneObjects = sceneObjects,
                 activeObject = activeObject,
                 onSelectObject = { activeObjectId = it },
@@ -694,6 +696,40 @@ fun Studio3DMakerTab(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Surface(
+                            color = if (activeToolboxTab == Studio3DToolTab.PRO) palette.accentContainer else palette.surfaceVariant,
+                            shape = uiConfig.chipShape,
+                            border = BorderStroke(
+                                1.dp,
+                                if (activeToolboxTab == Studio3DToolTab.PRO) palette.accentPrimary else palette.accentPrimary.copy(alpha = 0.45f)
+                            ),
+                            modifier = Modifier
+                                .heightIn(min = 36.dp)
+                                .minimumInteractiveComponentSize()
+                                .clip(uiConfig.chipShape)
+                                .clickable { activeToolboxTab = Studio3DToolTab.PRO }
+                                .testTag("studio3d_header_pro_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.AutoAwesome,
+                                    contentDescription = "3D Pro Tools",
+                                    tint = palette.accentPrimary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    "3D Pro",
+                                    color = if (activeToolboxTab == Studio3DToolTab.PRO) palette.onAccentContainer else palette.textPrimary,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+
                         Surface(
                             color = palette.surfaceVariant,
                             shape = uiConfig.chipShape,
@@ -1272,5 +1308,80 @@ fun Studio3DMakerTab(
             },
             onDismiss = { activePro3DTab = null }
         )
+    }
+
+    activeStudio3DProModal?.let { modal ->
+        val dismissModal = { activeStudio3DProModal = null }
+        when (modal) {
+            com.kidgamer0022.supernova.ui.components.studio3d.Studio3DProModal.SKELETON_EDITOR -> {
+                com.kidgamer0022.supernova.ui.components.studio3d.Skeleton3DEditorDialog(
+                    initialBones = activeObject.config.skeleton,
+                    onApply = { bones ->
+                        updateActiveConfig { it.copy(skeleton = bones) }
+                        statusBanner = "Updated skeleton (${bones.size} bones)"
+                    },
+                    onDismiss = dismissModal
+                )
+            }
+            com.kidgamer0022.supernova.ui.components.studio3d.Studio3DProModal.RIG_CONTROLS -> {
+                com.kidgamer0022.supernova.ui.components.studio3d.RigControls3DDialog(
+                    initialBones = activeObject.config.skeleton,
+                    onApplyPose = { bones ->
+                        updateActiveConfig { it.copy(skeleton = bones) }
+                        statusBanner = "Applied character pose"
+                    },
+                    onDismiss = dismissModal
+                )
+            }
+            com.kidgamer0022.supernova.ui.components.studio3d.Studio3DProModal.HIERARCHY_SEARCH -> {
+                com.kidgamer0022.supernova.ui.components.studio3d.SceneHierarchySearchDialog(
+                    objects = sceneObjects,
+                    selectedObjectId = activeObjectId,
+                    onSelectObject = { activeObjectId = it },
+                    onToggleVisibility = { id ->
+                        sceneObjects = sceneObjects.map { if (it.id == id) it.copy(isVisible = !it.isVisible) else it }
+                    },
+                    onDismiss = dismissModal
+                )
+            }
+            com.kidgamer0022.supernova.ui.components.studio3d.Studio3DProModal.ENV_MAP -> {
+                com.kidgamer0022.supernova.ui.components.studio3d.EnvironmentMap3DDialog(
+                    initialConfig = activeObject.config.envMap,
+                    onApply = { env ->
+                        updateActiveConfig { it.copy(envMap = env) }
+                        statusBanner = if (env.enabled) "Applied ${env.preset.label}" else "Environment map disabled"
+                    },
+                    onDismiss = dismissModal
+                )
+            }
+            com.kidgamer0022.supernova.ui.components.studio3d.Studio3DProModal.CAMERA_DOF -> {
+                com.kidgamer0022.supernova.ui.components.studio3d.CameraDof3DDialog(
+                    initialConfig = activeObject.config.cameraDof,
+                    onApply = { dof ->
+                        updateActiveConfig { it.copy(cameraDof = dof) }
+                        statusBanner = if (dof.enabled) "Camera DOF enabled" else "Camera DOF disabled"
+                    },
+                    onDismiss = dismissModal
+                )
+            }
+            com.kidgamer0022.supernova.ui.components.studio3d.Studio3DProModal.MODEL_LOD -> {
+                val origFaces = remember(activeObject.config.source, activeObject.config.primitiveShape, activeObject.config.libraryModel, activeObject.config.extrusionDepth) {
+                    when (activeObject.config.source) {
+                        Model3DSource.LIBRARY_MODEL -> Mesh3DParser.buildLibraryMesh(activeObject.config.libraryModel, activeObject.config.extrusionDepth).faces.size
+                        Model3DSource.IMAGE_PLANE -> Mesh3DParser.buildImagePlaneMesh(activeObject.config.extrusionDepth).faces.size
+                        else -> Mesh3DParser.buildPrimitiveMesh(activeObject.config.primitiveShape, activeObject.config.extrusionDepth).faces.size
+                    }
+                }
+                com.kidgamer0022.supernova.ui.components.studio3d.ModelLod3DDialog(
+                    initialConfig = activeObject.config.lodSystem,
+                    originalFaceCount = origFaces,
+                    onApply = { lod ->
+                        updateActiveConfig { it.copy(lodSystem = lod) }
+                        statusBanner = if (lod.enabled) "Auto-LOD enabled" else "Auto-LOD disabled"
+                    },
+                    onDismiss = dismissModal
+                )
+            }
+        }
     }
 }

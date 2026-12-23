@@ -519,11 +519,35 @@ class EditorViewModel(
     private val _isBatchExporting = MutableStateFlow(false)
     val isBatchExporting: StateFlow<Boolean> = _isBatchExporting.asStateFlow()
 
+    private val _comparisonMode = MutableStateFlow(com.kidgamer0022.supernova.model.VideoComparisonMode.OFF)
+    val comparisonMode: StateFlow<com.kidgamer0022.supernova.model.VideoComparisonMode> = _comparisonMode.asStateFlow()
+
+    private val _comparisonSplitFraction = MutableStateFlow(0.5f)
+    val comparisonSplitFraction: StateFlow<Float> = _comparisonSplitFraction.asStateFlow()
+
+    private val _projectVersions = MutableStateFlow<List<com.kidgamer0022.supernova.model.ProjectVersionSnapshot>>(emptyList())
+    val projectVersions: StateFlow<List<com.kidgamer0022.supernova.model.ProjectVersionSnapshot>> = _projectVersions.asStateFlow()
+
+    private val _lastRelinkReport = MutableStateFlow<String?>(null)
+    val lastRelinkReport: StateFlow<String?> = _lastRelinkReport.asStateFlow()
+
+    private var batchQueueJob: kotlinx.coroutines.Job? = null
+
     init {
         val studioDefaults = StudioSettingsManager.settings.value
         renderPipeline.setHardwareAccelerationEnabled(studioDefaults.defaultHardwareAcceleration)
         renderPipeline.setPreviewRenderScale(studioDefaults.defaultPreviewScale)
         playbackEngine.setDuration(currentProject.value.durationMs)
+        viewModelScope.launch {
+            allProjects.collect { list ->
+                com.kidgamer0022.supernova.engine.NestedCompositionRegistry.registerAll(list)
+            }
+        }
+        viewModelScope.launch {
+            currentProject.collect { proj ->
+                com.kidgamer0022.supernova.engine.NestedCompositionRegistry.register(proj)
+            }
+        }
         if (firestoreRepository != null && currentUserId != null) {
             viewModelScope.launch {
                 firestoreRepository.ensureUserProfile(
@@ -3087,19 +3111,19 @@ class EditorViewModel(
         val queued = _batchExportQueue.value.filter { it.status == "Queued" || it.status.startsWith("Failed") }
         if (queued.isEmpty()) return
         _isBatchExporting.value = true
-        viewModelScope.launch {
+        batchQueueJob = viewModelScope.launch {
             try {
                 for (job in queued) {
                     val targetProject = allProjects.value.find { it.id == job.projectId }
                         ?: currentProject.value.takeIf { it.id == job.projectId }
                     if (targetProject == null) {
                         _batchExportQueue.value = _batchExportQueue.value.map {
-                            if (it.id == job.id) it.copy(status = "Failed: Project missing") else it
+                            if (it.id == job.id) it.copy(status = "Failed", errorMessage = "Project missing") else it
                         }
                         continue
                     }
                     _batchExportQueue.value = _batchExportQueue.value.map {
-                        if (it.id == job.id) it.copy(status = "Rendering...", progress = 0.02f) else it
+                        if (it.id == job.id) it.copy(status = "Rendering", progress = 0.02f, errorMessage = null) else it
                     }
                     try {
                         val res = VideoExporter.exportProjectToMp4(
@@ -3118,22 +3142,68 @@ class EditorViewModel(
                                 it.copy(
                                     status = "Completed",
                                     progress = 1f,
-                                    outputPath = res.localFile.absolutePath
+                                    outputPath = res.localFile.absolutePath,
+                                    errorMessage = null
                                 )
                             } else it
                         }
                     } catch (e: CancellationException) {
+                        _batchExportQueue.value = _batchExportQueue.value.map {
+                            if (it.id == job.id && it.status == "Rendering") it.copy(status = "Queued", progress = 0f) else it
+                        }
                         throw e
                     } catch (e: Exception) {
                         _batchExportQueue.value = _batchExportQueue.value.map {
-                            if (it.id == job.id) it.copy(status = "Failed: ${e.message ?: "Error"}") else it
+                            if (it.id == job.id) it.copy(status = "Failed", errorMessage = e.message ?: "Export error") else it
                         }
                     }
                 }
-                _undoToastMessage.value = "Batch export finished"
+                _undoToastMessage.value = "Render queue finished"
             } finally {
                 _isBatchExporting.value = false
+                batchQueueJob = null
             }
+        }
+    }
+
+    fun pauseBatchExportQueue() {
+        batchQueueJob?.cancel()
+        _isBatchExporting.value = false
+        _undoToastMessage.value = "Render queue paused"
+    }
+
+    fun retryFailedBatchJobs() {
+        _batchExportQueue.value = _batchExportQueue.value.map {
+            if (it.status == "Failed" || it.status.startsWith("Failed")) it.copy(status = "Queued", progress = 0f, errorMessage = null) else it
+        }
+    }
+
+    fun clearCompletedBatchJobs() {
+        _batchExportQueue.value = _batchExportQueue.value.filterNot { it.status == "Completed" }
+    }
+
+    fun enqueueBatchProjects(
+        projectIds: List<String>,
+        resolution: ExportResolution,
+        frameRate: FrameRate,
+        bitrateMbps: Float
+    ) {
+        val added = projectIds.mapNotNull { id ->
+            allProjects.value.find { it.id == id } ?: currentProject.value.takeIf { it.id == id }
+        }.map { proj ->
+            BatchExportJob(
+                projectId = proj.id,
+                projectTitle = proj.title,
+                resolution = resolution,
+                frameRate = frameRate,
+                bitrateMbps = bitrateMbps.coerceIn(2f, 60f),
+                status = "Queued",
+                progress = 0f
+            )
+        }
+        if (added.isNotEmpty()) {
+            _batchExportQueue.value = _batchExportQueue.value + added
+            _undoToastMessage.value = "Added ${added.size} project(s) to Render Queue"
         }
     }
 
@@ -3773,8 +3843,330 @@ class EditorViewModel(
         )
     }
 
+    // ────────────────────────── DEDICATED PRO STUDIO TOOL MUTATORS ──────────────────────────
+
+    fun setComparisonMode(mode: com.kidgamer0022.supernova.model.VideoComparisonMode) {
+        _comparisonMode.value = mode
+    }
+
+    fun setComparisonSplitFraction(fraction: Float) {
+        _comparisonSplitFraction.value = fraction.coerceIn(0.05f, 0.95f)
+    }
+
+    fun updateClipStabilization(clipId: String, config: com.kidgamer0022.supernova.model.StabilizationConfig) {
+        repository.updateClip(clipId, "Update Video Stabilization") { it.copy(stabilizationConfig = config) }
+        _undoToastMessage.value = if (config.enabled) "Stabilization applied" else "Stabilization disabled"
+        syncCurrentProjectToCloud()
+    }
+
+    fun updateClipMultiCam(clipId: String, config: com.kidgamer0022.supernova.model.MultiCamConfig) {
+        val activeAngle = config.angles.getOrNull(config.activeAngleIndex)
+        repository.updateClip(clipId, "Update Multi-Camera") { clip ->
+            clip.copy(
+                multiCamConfig = config,
+                mediaUri = activeAngle?.mediaUri ?: clip.mediaUri
+            )
+        }
+        syncCurrentProjectToCloud()
+    }
+
+    fun cutMultiCamAtPlayhead(clipId: String, angleIndex: Int) {
+        val splitAt = playbackEngine.currentTimeMs.value
+        val clip = currentProject.value.findClip(clipId) ?: return
+        val mc = clip.multiCamConfig ?: return
+        if (splitAt > clip.startTimeMs + 120L && splitAt < clip.endTimeMs - 120L) {
+            repository.splitClipAtPlayhead(clipId, splitAt)
+        }
+        val activeAngle = mc.angles.getOrNull(angleIndex)
+        val rightClip = currentProject.value.tracks
+            .flatMap { it.clips }
+            .firstOrNull { it.startTimeMs >= splitAt - 10L && it.title == clip.title }
+        val targetId = rightClip?.id ?: clipId
+        repository.updateClip(targetId, "Cut Multi-Cam Angle") {
+            it.copy(
+                multiCamConfig = mc.copy(activeAngleIndex = angleIndex),
+                mediaUri = activeAngle?.mediaUri ?: it.mediaUri
+            )
+        }
+        _undoToastMessage.value = "Switched to ${activeAngle?.label ?: "Cam ${angleIndex + 1}"}"
+        syncCurrentProjectToCloud()
+    }
+
+    fun createSeamlessLoopForClip(clipId: String, crossfadeMs: Long, bouncePingPong: Boolean, repeatCount: Int) {
+        val proj = currentProject.value
+        val clip = proj.findClip(clipId) ?: return
+        val track = proj.findTrackForClip(clipId) ?: return
+        val extra = mutableListOf<ClipItem>()
+        var cursor = clip.endTimeMs
+        val cycles = repeatCount.coerceIn(1, 5)
+        for (i in 1..cycles) {
+            val shouldReverse = bouncePingPong && (i % 2 == 1)
+            val copyStart = if (!bouncePingPong) (cursor - crossfadeMs.coerceAtMost(clip.durationMs / 2L)).coerceAtLeast(clip.startTimeMs + 200L) else cursor
+            extra.add(
+                clip.copy(
+                    id = java.util.UUID.randomUUID().toString(),
+                    title = "${clip.title} (Loop $i)",
+                    startTimeMs = copyStart,
+                    isReversed = if (bouncePingPong) !clip.isReversed && shouldReverse else clip.isReversed
+                )
+            )
+            cursor = copyStart + clip.durationMs
+        }
+        val updatedTracks = proj.tracks.map { t ->
+            if (t.id == track.id) t.copy(clips = t.clips + extra) else t
+        }
+        val newDur = maxOf(proj.durationMs, cursor)
+        repository.updateCurrentProject(proj.copy(tracks = updatedTracks, durationMs = newDur), "Create Seamless Loop")
+        playbackEngine.setDuration(newDur)
+        _undoToastMessage.value = "Created seamless loop ($cycles cycle${if (cycles > 1) "s" else ""})"
+        syncCurrentProjectToCloud()
+    }
+
+    fun updateClipChromaKey(clipId: String, config: com.kidgamer0022.supernova.model.ChromaKeyConfig) {
+        repository.updateClip(clipId, "Update Chroma Key") { it.copy(chromaKey = config) }
+        _undoToastMessage.value = if (config.enabled) "Chroma key enabled" else "Chroma key disabled"
+        syncCurrentProjectToCloud()
+    }
+
+    fun updateClipMarkers(clipId: String, markers: List<com.kidgamer0022.supernova.model.ClipMarker>) {
+        repository.updateClip(clipId, "Update Clip Markers") { it.copy(markers = markers) }
+        syncCurrentProjectToCloud()
+    }
+
+    fun insertFreezeFrameForClip(clipId: String, durationMs: Long) {
+        val proj = currentProject.value
+        val clip = proj.findClip(clipId) ?: return
+        val track = proj.findTrackForClip(clipId) ?: return
+        val holdDur = durationMs.coerceIn(300L, 15_000L)
+        val atMs = playbackEngine.currentTimeMs.value.coerceIn(clip.startTimeMs, clip.endTimeMs)
+        val frozen = clip.copy(
+            id = java.util.UUID.randomUUID().toString(),
+            title = "${clip.title} (Freeze)",
+            startTimeMs = atMs,
+            durationMs = holdDur,
+            speed = 0.01f,
+            speedRampPoints = emptyList()
+        )
+        val updatedTracks = proj.tracks.map { t ->
+            if (t.id == track.id) {
+                val shifted = t.clips.map { c ->
+                    if (c.startTimeMs > atMs) c.copy(startTimeMs = c.startTimeMs + holdDur) else c
+                }
+                t.copy(clips = shifted + frozen)
+            } else t
+        }
+        val newDur = maxOf(proj.durationMs, updatedTracks.flatMap { it.clips }.maxOfOrNull { it.endTimeMs } ?: proj.durationMs)
+        repository.updateCurrentProject(proj.copy(tracks = updatedTracks, durationMs = newDur), "Insert Freeze Frame")
+        playbackEngine.setDuration(newDur)
+        _undoToastMessage.value = "Inserted ${holdDur / 1000f}s freeze frame"
+        syncCurrentProjectToCloud()
+    }
+
+    fun setClipReversed(clipId: String, reversed: Boolean) {
+        repository.updateClip(clipId, if (reversed) "Reverse Clip" else "Forward Clip") { it.copy(isReversed = reversed) }
+        _undoToastMessage.value = if (reversed) "Clip reversed" else "Clip set to forward"
+        syncCurrentProjectToCloud()
+    }
+
+    fun insertNestedComposition(sourceProject: Project) {
+        val startMs = playbackEngine.currentTimeMs.value
+        val nested = ClipItem(
+            title = "Comp: ${sourceProject.title}",
+            type = com.kidgamer0022.supernova.model.ClipType.NESTED_COMP,
+            colorHex = 0xFF7C4DFFL,
+            startTimeMs = startMs,
+            durationMs = sourceProject.durationMs.coerceIn(1_000L, 120_000L),
+            nestedCompConfig = com.kidgamer0022.supernova.model.NestedCompConfig(
+                sourceProjectId = sourceProject.id,
+                sourceProjectTitle = sourceProject.title
+            )
+        )
+        com.kidgamer0022.supernova.engine.NestedCompositionRegistry.register(sourceProject)
+        onAddLayerClipConfirmed(nested)
+        _undoToastMessage.value = "Embedded '${sourceProject.title}'"
+    }
+
+    fun saveCurrentAsNestedComposition(name: String) {
+        val copy = currentProject.value.copy(
+            id = java.util.UUID.randomUUID().toString(),
+            title = name,
+            createdAt = System.currentTimeMillis(),
+            updatedAt = System.currentTimeMillis()
+        )
+        repository.createNewProject(copy)
+        com.kidgamer0022.supernova.engine.NestedCompositionRegistry.register(copy)
+        _undoToastMessage.value = "Saved reusable comp '$name'"
+    }
+
+    fun splitClipAtTimestamps(clipId: String, timestampsMs: List<Long>) {
+        if (timestampsMs.isEmpty()) return
+        val proj = currentProject.value
+        val clip = proj.findClip(clipId) ?: return
+        val track = proj.findTrackForClip(clipId) ?: return
+        val sortedCuts = timestampsMs
+            .filter { it > clip.startTimeMs + 250L && it < clip.endTimeMs - 250L }
+            .distinct()
+            .sorted()
+        if (sortedCuts.isEmpty()) return
+
+        val points = listOf(clip.startTimeMs) + sortedCuts + listOf(clip.endTimeMs)
+        val pieces = points.zipWithNext().mapIndexed { idx, (s, e) ->
+            clip.copy(
+                id = if (idx == 0) clip.id else java.util.UUID.randomUUID().toString(),
+                title = "${clip.title} #${idx + 1}",
+                startTimeMs = s,
+                durationMs = (e - s).coerceAtLeast(100L)
+            )
+        }
+        val updatedTracks = proj.tracks.map { t ->
+            if (t.id == track.id) {
+                t.copy(clips = t.clips.filterNot { it.id == clip.id } + pieces)
+            } else t
+        }
+        repository.updateCurrentProject(proj.copy(tracks = updatedTracks), "Auto-Split at Scene Cuts")
+        _undoToastMessage.value = "Split clip into ${pieces.size} scenes"
+        syncCurrentProjectToCloud()
+    }
+
+    fun updateClipAudioProcessing(clipId: String, config: com.kidgamer0022.supernova.model.AudioProcessingConfig) {
+        repository.updateClip(clipId, "Update Audio FX") { it.copy(audioProcessing = config) }
+        _undoToastMessage.value = "Audio FX updated"
+        syncCurrentProjectToCloud()
+    }
+
+    fun addOrUpdateBeatVisualizer(config: com.kidgamer0022.supernova.model.BeatVisualizerConfig, existingClipId: String? = null) {
+        if (existingClipId != null) {
+            repository.updateClip(existingClipId, "Update Beat Visualizer") {
+                it.copy(beatVisualizerConfig = config)
+            }
+            _undoToastMessage.value = "Updated Beat Visualizer"
+        } else {
+            val clip = ClipItem(
+                title = "Beat Viz (${config.style.label})",
+                type = com.kidgamer0022.supernova.model.ClipType.BEAT_VISUALIZER,
+                colorHex = config.primaryColorHex,
+                startTimeMs = playbackEngine.currentTimeMs.value,
+                durationMs = minOf(currentProject.value.durationMs, 10_000L).coerceAtLeast(2_000L),
+                beatVisualizerConfig = config
+            )
+            onAddLayerClipConfirmed(clip)
+            _undoToastMessage.value = "Added Beat Visualizer layer"
+        }
+        syncCurrentProjectToCloud()
+    }
+
+    fun updateClipSkeleton(clipId: String, bones: List<com.kidgamer0022.supernova.model.Bone3DNode>) {
+        repository.updateClip(clipId, "Update 3D Skeleton") { c ->
+            val m = c.model3dConfig ?: Model3DConfig()
+            c.copy(model3dConfig = m.copy(skeleton = bones))
+        }
+        _undoToastMessage.value = "Updated skeleton (${bones.size} bones)"
+        syncCurrentProjectToCloud()
+    }
+
+    fun updateClipEnvMap(clipId: String, envMap: com.kidgamer0022.supernova.model.EnvironmentMap3DConfig) {
+        repository.updateClip(clipId, "Update 3D Environment Map") { c ->
+            val m = c.model3dConfig ?: Model3DConfig()
+            c.copy(model3dConfig = m.copy(envMap = envMap))
+        }
+        _undoToastMessage.value = if (envMap.enabled) "HDR env map applied" else "HDR env map disabled"
+        syncCurrentProjectToCloud()
+    }
+
+    fun updateClipCameraDof(clipId: String, dof: com.kidgamer0022.supernova.model.CameraDof3DConfig) {
+        repository.updateClip(clipId, "Update 3D Depth of Field") { c ->
+            val m = c.model3dConfig ?: Model3DConfig()
+            c.copy(model3dConfig = m.copy(cameraDof = dof))
+        }
+        _undoToastMessage.value = if (dof.enabled) "Depth of field enabled" else "Depth of field off"
+        syncCurrentProjectToCloud()
+    }
+
+    fun updateClipLodSystem(clipId: String, lod: com.kidgamer0022.supernova.model.LodSystem3DConfig) {
+        repository.updateClip(clipId, "Update 3D LOD System") { c ->
+            val m = c.model3dConfig ?: Model3DConfig()
+            c.copy(model3dConfig = m.copy(lodSystem = lod))
+        }
+        _undoToastMessage.value = if (lod.enabled) "Auto-LOD enabled" else "Auto-LOD disabled"
+        syncCurrentProjectToCloud()
+    }
+
+    fun refreshProjectVersions(context: Context) {
+        _projectVersions.value = com.kidgamer0022.supernova.engine.ProjectVersionManager.listVersions(
+            context,
+            currentProject.value.id
+        )
+    }
+
+    fun saveProjectVersionSnapshot(context: Context, label: String) {
+        val proj = currentProject.value
+        com.kidgamer0022.supernova.engine.ProjectVersionManager.saveSnapshot(context, proj, label)
+            .onSuccess {
+                refreshProjectVersions(context)
+                _undoToastMessage.value = "Saved version '$label'"
+            }
+            .onFailure {
+                _undoToastMessage.value = "Failed to save version: ${it.message}"
+            }
+    }
+
+    fun restoreProjectVersionSnapshot(context: Context, snapshot: com.kidgamer0022.supernova.model.ProjectVersionSnapshot) {
+        val proj = currentProject.value
+        com.kidgamer0022.supernova.engine.ProjectVersionManager.restoreSnapshot(context, proj, snapshot)
+            .onSuccess { restored ->
+                repository.updateCurrentProject(restored, "Restore Version '${snapshot.label}'")
+                playbackEngine.setDuration(restored.durationMs)
+                refreshProjectVersions(context)
+                _undoToastMessage.value = "Restored '${snapshot.label}' (auto-backed up previous state)"
+                syncCurrentProjectToCloud()
+            }
+            .onFailure {
+                _undoToastMessage.value = "Restore failed: ${it.message}"
+            }
+    }
+
+    fun deleteProjectVersionSnapshot(context: Context, snapshotId: String) {
+        _projectVersions.value = com.kidgamer0022.supernova.engine.ProjectVersionManager.deleteSnapshot(
+            context,
+            currentProject.value.id,
+            snapshotId
+        )
+    }
+
+    fun createFromTemplateSpec(spec: com.kidgamer0022.supernova.model.ProjectTemplateSpec) {
+        val created = com.kidgamer0022.supernova.engine.ProjectTemplatesCatalog.instantiate(spec)
+        repository.createNewProject(created)
+        repository.selectProject(created.id)
+        playbackEngine.setDuration(created.durationMs)
+        _undoToastMessage.value = "Created '${created.title}' from template"
+        syncCurrentProjectToCloud()
+    }
+
+    fun autoRelinkMissingAssets(context: Context) {
+        val report = com.kidgamer0022.supernova.engine.ProjectAssetScanner.autoRelinkMissingAssets(context, currentProject.value)
+        if (report.relinkedCount > 0) {
+            repository.updateCurrentProject(report.updatedProject, "Auto-Relink Missing Assets")
+            syncCurrentProjectToCloud()
+        }
+        _lastRelinkReport.value = if (report.totalMissingBefore == 0) {
+            "No missing assets found."
+        } else {
+            "Relinked ${report.relinkedCount} of ${report.totalMissingBefore} missing file(s). Remaining: ${report.remainingMissing}."
+        }
+        _undoToastMessage.value = _lastRelinkReport.value
+    }
+
+    fun relinkSingleAsset(oldUri: String, newUri: String) {
+        val updated = com.kidgamer0022.supernova.engine.ProjectAssetScanner.applySingleRelink(currentProject.value, oldUri, newUri)
+        repository.updateCurrentProject(updated, "Relink Media Asset")
+        _lastRelinkReport.value = "Asset relinked successfully."
+        _undoToastMessage.value = "Asset relinked"
+        syncCurrentProjectToCloud()
+    }
+
     override fun onCleared() {
         super.onCleared()
+        batchQueueJob?.cancel()
         ramCacheJob?.cancel()
         renderPipeline.release()
         audioSynthesizerEngine.release()

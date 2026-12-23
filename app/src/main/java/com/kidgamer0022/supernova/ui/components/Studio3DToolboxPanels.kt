@@ -101,6 +101,7 @@ internal enum class Studio3DToolTab(val label: String, val fullTitle: String, va
     TRANSFORM("Move", "Free Transform", Icons.Default.ControlCamera),
     STYLE("Color", "Color & Lighting", Icons.Default.ColorLens),
     ANIMATE("Anim", "Keyframe Animator", Icons.Default.Animation),
+    PRO("Pro", "3D Pro Tools", Icons.Default.AutoAwesome),
     PROJECT("Export", "Save & Export", Icons.Default.MovieCreation)
 }
 
@@ -147,6 +148,7 @@ internal fun Studio3DSideToolbox(
     onCreateProjectWithScene: () -> Unit,
     onInsertIntoProject: () -> Unit,
     onOpenPro3DTool: ((Pro3DTab) -> Unit)? = null,
+    onOpenStudio3DProModal: ((com.kidgamer0022.supernova.ui.components.studio3d.Studio3DProModal) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = studioPalette()
@@ -167,26 +169,26 @@ internal fun Studio3DSideToolbox(
                     .fillMaxHeight()
                     .background(palette.darkBg.copy(alpha = 0.72f))
                     .verticalScroll(rememberScrollState())
-                    .padding(vertical = 6.dp, horizontal = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                    .padding(vertical = 4.dp, horizontal = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Studio3DToolTab.entries.forEach { tab ->
                     val active = tab == activeTab
                     Surface(
                         color = if (active) palette.accentContainer else Color.Transparent,
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(8.dp),
                         border = if (active) BorderStroke(1.dp, palette.accentPrimary.copy(alpha = 0.75f)) else null,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 50.dp)
+                            .heightIn(min = 40.dp)
                             .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .clickable { onSelectTab(tab) }
                             .testTag("studio3d_toolbox_tab_${tab.name.lowercase()}")
                     ) {
                         Column(
-                            modifier = Modifier.padding(vertical = 6.dp, horizontal = 2.dp),
+                            modifier = Modifier.padding(vertical = 4.dp, horizontal = 2.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
@@ -194,7 +196,7 @@ internal fun Studio3DSideToolbox(
                                 imageVector = tab.icon,
                                 contentDescription = tab.fullTitle,
                                 tint = if (active) palette.accentPrimary else palette.textMuted,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
@@ -332,6 +334,16 @@ internal fun Studio3DSideToolbox(
                             onRemoveKeyframe = onRemoveKeyframe,
                             onJumpToKeyframe = onJumpToKeyframe,
                             onOpenPro3DTool = onOpenPro3DTool
+                        )
+                    }
+                    Studio3DToolTab.PRO -> {
+                        com.kidgamer0022.supernova.ui.components.studio3d.Studio3DProPanel(
+                            sceneObjects = sceneObjects,
+                            activeObject = activeObject,
+                            onSelectObject = onSelectObject,
+                            onToggleObjectVisibility = onToggleObjectVisibility,
+                            onUpdateActiveConfig = onUpdateActiveConfig,
+                            onOpenModal = { modal -> onOpenStudio3DProModal?.invoke(modal) }
                         )
                     }
                     Studio3DToolTab.PROJECT -> {

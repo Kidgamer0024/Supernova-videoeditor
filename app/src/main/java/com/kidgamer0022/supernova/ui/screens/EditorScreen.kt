@@ -87,6 +87,7 @@ import com.kidgamer0022.supernova.model.ExportResolution
 import com.kidgamer0022.supernova.model.TrackType
 import com.kidgamer0022.supernova.ui.EditorToolTab
 import com.kidgamer0022.supernova.ui.EditorViewModel
+import com.kidgamer0022.supernova.ui.components.ActiveFocusedTool
 import com.kidgamer0022.supernova.ui.components.Add3DModelDialog
 import com.kidgamer0022.supernova.ui.components.AddLayerDialog
 import com.kidgamer0022.supernova.ui.components.AddLayerTab
@@ -160,6 +161,9 @@ fun EditorScreen(
     val showScopes by viewModel.showScopes.collectAsState()
     val selectedScope by viewModel.selectedScope.collectAsState()
     val showExportDialog by viewModel.showExportDialog.collectAsState()
+    val comparisonMode by viewModel.comparisonMode.collectAsState()
+    val comparisonSplitFraction by viewModel.comparisonSplitFraction.collectAsState()
+    var activeFocusedTool by remember { mutableStateOf<com.kidgamer0022.supernova.ui.components.ActiveFocusedTool?>(null) }
     val showAddLayerDialog by viewModel.showAddLayerDialog.collectAsState()
     val initialAddLayerTab by viewModel.initialAddLayerTab.collectAsState()
     val initialAddSideTool by viewModel.initialAddSideTool.collectAsState()
@@ -376,9 +380,29 @@ fun EditorScreen(
                                 EditorDockOption.CLIP_MASK -> viewModel.setToolTab(EditorToolTab.MASKING)
                                 EditorDockOption.CLIP_DUPLICATE -> viewModel.duplicateSelectedClip()
                                 EditorDockOption.CLIP_REPLACE -> viewModel.openReplaceClipPicker()
-                                EditorDockOption.CLIP_FREEZE -> viewModel.freezeSelectedClipAtPlayhead()
-                                EditorDockOption.CLIP_REVERSE -> viewModel.toggleSelectedClipReverse()
+                                EditorDockOption.CLIP_FREEZE -> activeFocusedTool = ActiveFocusedTool.FREEZE_FRAME
+                                EditorDockOption.CLIP_REVERSE -> activeFocusedTool = ActiveFocusedTool.REVERSE_CLIP
                                 EditorDockOption.CLIP_UNLINK -> viewModel.unlinkSelectedClip()
+
+                                // Video Tools (same single row as Add)
+                                EditorDockOption.VIDEO_STABILIZE -> activeFocusedTool = ActiveFocusedTool.STABILIZATION
+                                EditorDockOption.VIDEO_MULTICAM -> activeFocusedTool = ActiveFocusedTool.MULTI_CAMERA
+                                EditorDockOption.VIDEO_LOOP -> activeFocusedTool = ActiveFocusedTool.SEAMLESS_LOOP
+                                EditorDockOption.VIDEO_CHROMA_KEY -> activeFocusedTool = ActiveFocusedTool.CHROMA_KEY
+                                EditorDockOption.VIDEO_COMPARE -> activeFocusedTool = ActiveFocusedTool.COMPARISON_MODE
+                                EditorDockOption.VIDEO_MARKERS -> activeFocusedTool = ActiveFocusedTool.CLIP_MARKERS
+                                EditorDockOption.VIDEO_NESTED_COMP -> activeFocusedTool = ActiveFocusedTool.NESTED_COMP
+                                EditorDockOption.VIDEO_SCENE_DETECT -> activeFocusedTool = ActiveFocusedTool.SCENE_DETECTION
+
+                                // Audio FX (same single row as Add when audio clip selected)
+                                EditorDockOption.AUDIO_EQ -> activeFocusedTool = ActiveFocusedTool.AUDIO_EQ
+                                EditorDockOption.AUDIO_DUCKING -> activeFocusedTool = ActiveFocusedTool.AUDIO_DUCKING
+                                EditorDockOption.AUDIO_REVERB -> activeFocusedTool = ActiveFocusedTool.AUDIO_REVERB_ECHO
+                                EditorDockOption.AUDIO_PAN -> activeFocusedTool = ActiveFocusedTool.AUDIO_PANNING
+                                EditorDockOption.AUDIO_GATE -> activeFocusedTool = ActiveFocusedTool.AUDIO_NOISE_GATE
+                                EditorDockOption.AUDIO_PITCH -> activeFocusedTool = ActiveFocusedTool.AUDIO_PITCH_SHIFT
+                                EditorDockOption.AUDIO_ENVELOPE -> activeFocusedTool = ActiveFocusedTool.AUDIO_ENVELOPE
+                                EditorDockOption.AUDIO_BEAT_VIZ -> activeFocusedTool = ActiveFocusedTool.BEAT_VISUALIZER
                             }
                         }
                     )
@@ -711,6 +735,7 @@ fun EditorScreen(
                     cameraTrackingStatus = cameraTrackingStatus,
                     onOpenAdd3DModal = { showAdd3DModelDialog = true },
                     onEditLayerClip = openLayerEditDialog,
+                    onOpenFocusedTool = { activeFocusedTool = it },
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
@@ -750,6 +775,8 @@ fun EditorScreen(
                         onUpdateMaskTransformDelta = { clipId, maskId, dx, dy, zoom, rot ->
                             viewModel.updateMaskTransformByDelta(clipId, maskId, dx, dy, zoom, rot)
                         },
+                        comparisonMode = comparisonMode,
+                        comparisonSplitFraction = comparisonSplitFraction,
                         modifier = Modifier.fillMaxSize()
                     )
 
@@ -1105,54 +1132,93 @@ fun EditorScreen(
                         }
                         EditorToolTab.INSPECTOR -> {
                             val activeClip = selectedClip ?: resolvedTargetClip
-                            if (activeClip?.type == ClipType.TEXT) {
-                                var showLayerRig by remember(activeClip.id) { mutableStateOf(false) }
-                                Column(modifier = Modifier.fillMaxSize()) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .background(palette.surfaceVariant)
-                                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
+                            val isTextClip = activeClip?.type == ClipType.TEXT
+                            // 0 = Text & Fonts (only for text), 1 = Blend & Rig, 2 = Workflow
+                            var inspectorSubTab by remember(activeClip?.id, isTextClip) {
+                                mutableStateOf(if (isTextClip) 0 else 1)
+                            }
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(palette.surfaceVariant)
+                                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    if (isTextClip) {
                                         Surface(
-                                            color = if (!showLayerRig) palette.accentContainer else palette.cardBg,
+                                            color = if (inspectorSubTab == 0) palette.accentContainer else palette.cardBg,
                                             shape = RoundedCornerShape(8.dp),
-                                            border = androidx.compose.foundation.BorderStroke(1.dp, if (!showLayerRig) palette.accentPrimary else palette.border),
+                                            border = androidx.compose.foundation.BorderStroke(
+                                                1.dp,
+                                                if (inspectorSubTab == 0) palette.accentPrimary else palette.border
+                                            ),
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .clip(RoundedCornerShape(8.dp))
-                                                .clickable { showLayerRig = false }
+                                                .clickable { inspectorSubTab = 0 }
+                                                .testTag("inspector_subtab_text")
                                         ) {
-                                            Box(modifier = Modifier.padding(vertical = 5.dp), contentAlignment = Alignment.Center) {
+                                            Box(modifier = Modifier.padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
                                                 Text(
                                                     "Text & Fonts",
-                                                    color = if (!showLayerRig) palette.onAccentContainer else palette.textSecondary,
+                                                    color = if (inspectorSubTab == 0) palette.onAccentContainer else palette.textSecondary,
                                                     fontSize = 11.sp,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                            }
-                                        }
-                                        Surface(
-                                            color = if (showLayerRig) palette.accentContainer else palette.cardBg,
-                                            shape = RoundedCornerShape(8.dp),
-                                            border = androidx.compose.foundation.BorderStroke(1.dp, if (showLayerRig) palette.accentPrimary else palette.border),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .clickable { showLayerRig = true }
-                                        ) {
-                                            Box(modifier = Modifier.padding(vertical = 5.dp), contentAlignment = Alignment.Center) {
-                                                Text(
-                                                    "Blend & Rig",
-                                                    color = if (showLayerRig) palette.onAccentContainer else palette.textSecondary,
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.Bold
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1
                                                 )
                                             }
                                         }
                                     }
-                                    if (!showLayerRig) {
+                                    Surface(
+                                        color = if (inspectorSubTab == 1) palette.accentContainer else palette.cardBg,
+                                        shape = RoundedCornerShape(8.dp),
+                                        border = androidx.compose.foundation.BorderStroke(
+                                            1.dp,
+                                            if (inspectorSubTab == 1) palette.accentPrimary else palette.border
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable { inspectorSubTab = 1 }
+                                            .testTag("inspector_subtab_rig")
+                                    ) {
+                                        Box(modifier = Modifier.padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
+                                            Text(
+                                                "Blend & Rig",
+                                                color = if (inspectorSubTab == 1) palette.onAccentContainer else palette.textSecondary,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                    Surface(
+                                        color = if (inspectorSubTab == 2) palette.accentContainer else palette.cardBg,
+                                        shape = RoundedCornerShape(8.dp),
+                                        border = androidx.compose.foundation.BorderStroke(
+                                            1.dp,
+                                            if (inspectorSubTab == 2) palette.accentPrimary else palette.border
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable { inspectorSubTab = 2 }
+                                            .testTag("inspector_subtab_workflow")
+                                    ) {
+                                        Box(modifier = Modifier.padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
+                                            Text(
+                                                "Workflow",
+                                                color = if (inspectorSubTab == 2) palette.onAccentContainer else palette.textSecondary,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                                when (inspectorSubTab) {
+                                    0 -> if (activeClip != null && isTextClip) {
                                         TextEditorPanel(
                                             selectedClip = activeClip,
                                             onUpdateTextConfig = { cfg -> viewModel.updateClipTextConfig(cfg) },
@@ -1161,64 +1227,45 @@ fun EditorScreen(
                                                 .fillMaxWidth()
                                                 .weight(1f)
                                         )
-                                    } else {
-                                        RigOptionsPanel(
-                                            project = project,
-                                            selectedClip = activeClip,
-                                            onLinkParent = { cid, pid -> viewModel.linkClipToParent(cid, pid) },
-                                            onUpdateNullConfig = { cid, cfg -> viewModel.updateNullConfig(cid, cfg) },
-                                            onUpdateCameraConfig = { cid, cfg -> viewModel.updateCameraConfig(cid, cfg) },
-                                            onUpdateShapeConfig = { cid, cfg -> viewModel.updateShapeConfig(cid, cfg) },
-                                            onUpdateLightConfig = { cid, cfg -> viewModel.updateLightConfig(cid, cfg) },
-                                            onUpdateBlendMode = { cid, mode -> viewModel.updateClipBlendMode(cid, mode) },
-                                            onOpenLightStudio = { cid -> viewModel.openLightStudioForClip(cid) },
-                                            onUpdateMotionBlur = { cid, mb -> viewModel.updateClipMotionBlur(cid, mb) },
-                                            onGenerateProxy = { cid -> viewModel.generateProxyForClip(context, cid) },
-                                            useProxies = useProxies,
-                                            onToggleUseProxies = { viewModel.toggleUseProxies() },
-                                            onOpenTransitions = { cid -> viewModel.openTransitionEditor(cid) },
-                                            onResetTransform = { cid -> viewModel.resetClipTransform(cid) },
-                                            onCreateQuickNull = { viewModel.createQuickNullClip() },
-                                            onCreateQuickCamera = { viewModel.createQuickCameraClip() },
-                                            onCreateQuickLight = { viewModel.createQuickLightClip() },
-                                            hardwareAccelerationEnabled = hardwareAccelerationEnabled,
-                                            previewRenderScale = previewRenderScale,
-                                            pipelineTelemetry = pipelineTelemetry,
-                                            onToggleHardwareAcceleration = { viewModel.toggleHardwareAcceleration() },
-                                            onSelectPreviewRenderScale = { scale -> viewModel.setPreviewRenderScale(scale) },
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .weight(1f)
-                                        )
                                     }
+                                    2 -> com.kidgamer0022.supernova.ui.components.workflow.WorkflowInspectorPanel(
+                                        viewModel = viewModel,
+                                        project = project,
+                                        allProjects = allProjects,
+                                        onOpenFocusedTool = { activeFocusedTool = it },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .weight(1f)
+                                    )
+                                    else -> RigOptionsPanel(
+                                        project = project,
+                                        selectedClip = activeClip,
+                                        onLinkParent = { cid, pid -> viewModel.linkClipToParent(cid, pid) },
+                                        onUpdateNullConfig = { cid, cfg -> viewModel.updateNullConfig(cid, cfg) },
+                                        onUpdateCameraConfig = { cid, cfg -> viewModel.updateCameraConfig(cid, cfg) },
+                                        onUpdateShapeConfig = { cid, cfg -> viewModel.updateShapeConfig(cid, cfg) },
+                                        onUpdateLightConfig = { cid, cfg -> viewModel.updateLightConfig(cid, cfg) },
+                                        onUpdateBlendMode = { cid, mode -> viewModel.updateClipBlendMode(cid, mode) },
+                                        onOpenLightStudio = { cid -> viewModel.openLightStudioForClip(cid) },
+                                        onUpdateMotionBlur = { cid, mb -> viewModel.updateClipMotionBlur(cid, mb) },
+                                        onGenerateProxy = { cid -> viewModel.generateProxyForClip(context, cid) },
+                                        useProxies = useProxies,
+                                        onToggleUseProxies = { viewModel.toggleUseProxies() },
+                                        onOpenTransitions = { cid -> viewModel.openTransitionEditor(cid) },
+                                        onResetTransform = { cid -> viewModel.resetClipTransform(cid) },
+                                        onCreateQuickNull = { viewModel.createQuickNullClip() },
+                                        onCreateQuickCamera = { viewModel.createQuickCameraClip() },
+                                        onCreateQuickLight = { viewModel.createQuickLightClip() },
+                                        hardwareAccelerationEnabled = hardwareAccelerationEnabled,
+                                        previewRenderScale = previewRenderScale,
+                                        pipelineTelemetry = pipelineTelemetry,
+                                        onToggleHardwareAcceleration = { viewModel.toggleHardwareAcceleration() },
+                                        onSelectPreviewRenderScale = { scale -> viewModel.setPreviewRenderScale(scale) },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .weight(1f)
+                                    )
                                 }
-                            } else {
-                                RigOptionsPanel(
-                                    project = project,
-                                    selectedClip = activeClip,
-                                    onLinkParent = { cid, pid -> viewModel.linkClipToParent(cid, pid) },
-                                    onUpdateNullConfig = { cid, cfg -> viewModel.updateNullConfig(cid, cfg) },
-                                    onUpdateCameraConfig = { cid, cfg -> viewModel.updateCameraConfig(cid, cfg) },
-                                    onUpdateShapeConfig = { cid, cfg -> viewModel.updateShapeConfig(cid, cfg) },
-                                    onUpdateLightConfig = { cid, cfg -> viewModel.updateLightConfig(cid, cfg) },
-                                    onUpdateBlendMode = { cid, mode -> viewModel.updateClipBlendMode(cid, mode) },
-                                    onOpenLightStudio = { cid -> viewModel.openLightStudioForClip(cid) },
-                                    onUpdateMotionBlur = { cid, mb -> viewModel.updateClipMotionBlur(cid, mb) },
-                                    onGenerateProxy = { cid -> viewModel.generateProxyForClip(context, cid) },
-                                    useProxies = useProxies,
-                                    onToggleUseProxies = { viewModel.toggleUseProxies() },
-                                    onOpenTransitions = { cid -> viewModel.openTransitionEditor(cid) },
-                                    onResetTransform = { cid -> viewModel.resetClipTransform(cid) },
-                                    onCreateQuickNull = { viewModel.createQuickNullClip() },
-                                    onCreateQuickCamera = { viewModel.createQuickCameraClip() },
-                                    onCreateQuickLight = { viewModel.createQuickLightClip() },
-                                    hardwareAccelerationEnabled = hardwareAccelerationEnabled,
-                                    previewRenderScale = previewRenderScale,
-                                    pipelineTelemetry = pipelineTelemetry,
-                                    onToggleHardwareAcceleration = { viewModel.toggleHardwareAcceleration() },
-                                    onSelectPreviewRenderScale = { scale -> viewModel.setPreviewRenderScale(scale) },
-                                    modifier = Modifier.fillMaxSize()
-                                )
                             }
                         }
                     }
@@ -1323,6 +1370,12 @@ fun EditorScreen(
                 onDismiss = { viewModel.setShowExport(false) }
             )
         }
+
+        com.kidgamer0022.supernova.ui.components.DedicatedToolDialogHost(
+            activeTool = activeFocusedTool,
+            viewModel = viewModel,
+            onSelectTool = { activeFocusedTool = it }
+        )
 
         if (showAddLayerDialog) {
             AddLayerDialog(

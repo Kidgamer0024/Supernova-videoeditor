@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FilterVintage
 import androidx.compose.material.icons.filled.Flare
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Grain
@@ -110,6 +111,7 @@ import com.kidgamer0022.supernova.data.StudioSettingsManager
 import com.kidgamer0022.supernova.engine.gpu.PreviewRenderScale
 import com.kidgamer0022.supernova.model.AnimatableProperty
 import com.kidgamer0022.supernova.model.ClipItem
+import com.kidgamer0022.supernova.model.ClipType
 import com.kidgamer0022.supernova.model.ExportResolution
 import com.kidgamer0022.supernova.model.FrameRate
 import com.kidgamer0022.supernova.model.Project
@@ -505,6 +507,7 @@ fun ProfessionalWorkspace(
     cameraTrackingStatus: String?,
     onOpenAdd3DModal: () -> Unit,
     onEditLayerClip: (String) -> Unit = {},
+    onOpenFocusedTool: (ActiveFocusedTool) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = studioPalette()
@@ -603,6 +606,7 @@ fun ProfessionalWorkspace(
                     onOpenAiColorize = { viewModel.setShowAiColorizeDialog(true) },
                     onOpenFilters = { viewModel.setShowFiltersDialog(true) },
                     onOpenAdjust = { openInspectorSection(ProInspectorSection.ADJUST) },
+                    onOpenWorkflow = { openInspectorSection(ProInspectorSection.WORKFLOW) },
                     onOpenKeyframes = { openStudioTool(EditorToolTab.KEYFRAMES) },
                     onOpenSpeed = { openStudioTool(EditorToolTab.SPEED) },
                     onOpenMask = { openStudioTool(EditorToolTab.MASKING) },
@@ -672,6 +676,7 @@ fun ProfessionalWorkspace(
                             onSelectSection = { openInspectorSection(it) },
                             onExitStudioTool = { isStudioToolActive = false },
                             onOpenAdd3DModal = onOpenAdd3DModal,
+                            onOpenFocusedTool = onOpenFocusedTool,
                             onClose = {},
                             modifier = Modifier
                                 .width(inspectorWidth)
@@ -748,6 +753,7 @@ fun ProfessionalWorkspace(
                                 onSelectSection = { openInspectorSection(it) },
                                 onExitStudioTool = { isStudioToolActive = false },
                                 onOpenAdd3DModal = onOpenAdd3DModal,
+                                onOpenFocusedTool = onOpenFocusedTool,
                                 onClose = { showCompactInspector = false },
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -858,6 +864,69 @@ fun ProfessionalWorkspace(
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold
                                         )
+                                    }
+                                }
+                            }
+
+                            // Contextual Video Tools or Audio FX only appear when a clip is selected (same row as Add, no duplicates)
+                            if (selectedClip != null) {
+                                val isAudioSel = selectedClip.type == ClipType.AUDIO
+                                val proDeckOptions = if (isAudioSel) EditorDockOption.audioFxDeck else EditorDockOption.videoToolsDeck
+                                val proDeckAccent = if (isAudioSel) palette.accentSecondary else palette.accentPrimary
+                                proDeckOptions.forEach { opt ->
+                                    val (toolLabel, toolIcon) = dockMetaForContextualTool(opt)
+                                    Surface(
+                                        color = palette.cardBg,
+                                        shape = uiConfig.chipShape,
+                                        border = BorderStroke(strokeWidth, proDeckAccent.copy(alpha = 0.4f)),
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .clip(uiConfig.chipShape)
+                                            .clickable {
+                                                val mapped = when (opt) {
+                                                    EditorDockOption.VIDEO_STABILIZE -> ActiveFocusedTool.STABILIZATION
+                                                    EditorDockOption.VIDEO_MULTICAM -> ActiveFocusedTool.MULTI_CAMERA
+                                                    EditorDockOption.VIDEO_LOOP -> ActiveFocusedTool.SEAMLESS_LOOP
+                                                    EditorDockOption.VIDEO_CHROMA_KEY -> ActiveFocusedTool.CHROMA_KEY
+                                                    EditorDockOption.VIDEO_COMPARE -> ActiveFocusedTool.COMPARISON_MODE
+                                                    EditorDockOption.VIDEO_MARKERS -> ActiveFocusedTool.CLIP_MARKERS
+                                                    EditorDockOption.CLIP_FREEZE -> ActiveFocusedTool.FREEZE_FRAME
+                                                    EditorDockOption.CLIP_REVERSE -> ActiveFocusedTool.REVERSE_CLIP
+                                                    EditorDockOption.VIDEO_NESTED_COMP -> ActiveFocusedTool.NESTED_COMP
+                                                    EditorDockOption.VIDEO_SCENE_DETECT -> ActiveFocusedTool.SCENE_DETECTION
+                                                    EditorDockOption.AUDIO_EQ -> ActiveFocusedTool.AUDIO_EQ
+                                                    EditorDockOption.AUDIO_DUCKING -> ActiveFocusedTool.AUDIO_DUCKING
+                                                    EditorDockOption.AUDIO_REVERB -> ActiveFocusedTool.AUDIO_REVERB_ECHO
+                                                    EditorDockOption.AUDIO_PAN -> ActiveFocusedTool.AUDIO_PANNING
+                                                    EditorDockOption.AUDIO_GATE -> ActiveFocusedTool.AUDIO_NOISE_GATE
+                                                    EditorDockOption.AUDIO_PITCH -> ActiveFocusedTool.AUDIO_PITCH_SHIFT
+                                                    EditorDockOption.AUDIO_ENVELOPE -> ActiveFocusedTool.AUDIO_ENVELOPE
+                                                    EditorDockOption.AUDIO_BEAT_VIZ -> ActiveFocusedTool.BEAT_VISUALIZER
+                                                    else -> null
+                                                }
+                                                if (mapped != null) onOpenFocusedTool(mapped)
+                                            }
+                                            .testTag("pro_tl_${opt.tag}")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = toolIcon,
+                                                contentDescription = toolLabel,
+                                                tint = proDeckAccent,
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                            Text(
+                                                text = toolLabel,
+                                                color = palette.textPrimary,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1422,6 +1491,7 @@ private fun ProfessionalToolRail(
     onOpenAiColorize: () -> Unit,
     onOpenFilters: () -> Unit,
     onOpenAdjust: () -> Unit,
+    onOpenWorkflow: () -> Unit,
     onOpenKeyframes: () -> Unit,
     onOpenSpeed: () -> Unit,
     onOpenMask: () -> Unit,
@@ -1597,6 +1667,13 @@ private fun ProfessionalToolRail(
                     isActive = !isStudioToolActive && activeSection == ProInspectorSection.ADJUST,
                     onClick = onOpenAdjust,
                     tag = "pro_rail_color"
+                )
+                ProRailButton(
+                    label = "Workflow",
+                    icon = Icons.Default.FolderOpen,
+                    isActive = !isStudioToolActive && activeSection == ProInspectorSection.WORKFLOW,
+                    onClick = onOpenWorkflow,
+                    tag = "pro_rail_workflow"
                 )
                 ProRailButton(
                     label = "Keyframes",

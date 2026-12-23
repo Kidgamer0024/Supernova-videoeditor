@@ -31,6 +31,33 @@ data class ExportPreset(
     val isBuiltIn: Boolean = false
 )
 
+enum class VideoComparisonMode(val label: String) {
+    OFF("Off"),
+    SPLIT_WIPE("Split Wipe"),
+    SIDE_BY_SIDE("Side by Side")
+}
+
+data class ProjectVersionSnapshot(
+    val id: String = UUID.randomUUID().toString(),
+    val projectId: String,
+    val timestampMs: Long = System.currentTimeMillis(),
+    val label: String,
+    val clipCount: Int,
+    val trackCount: Int,
+    val filePath: String
+)
+
+data class ProjectTemplateSpec(
+    val id: String,
+    val title: String,
+    val category: String,
+    val description: String,
+    val aspectRatio: AspectRatio,
+    val frameRate: FrameRate,
+    val resolution: ExportResolution,
+    val accentColorHex: Long
+)
+
 data class BatchExportJob(
     val id: String = UUID.randomUUID().toString(),
     val projectId: String,
@@ -40,7 +67,8 @@ data class BatchExportJob(
     val bitrateMbps: Float,
     val status: String = "Queued",
     val progress: Float = 0f,
-    val outputPath: String? = null
+    val outputPath: String? = null,
+    val errorMessage: String? = null
 )
 
 data class Project(

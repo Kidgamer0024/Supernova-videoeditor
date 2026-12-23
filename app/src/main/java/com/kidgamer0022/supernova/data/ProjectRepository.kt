@@ -481,7 +481,11 @@ class ProjectRepository(
             com.kidgamer0022.supernova.model.ClipType.ADJUSTMENT,
             com.kidgamer0022.supernova.model.ClipType.NULL_OBJECT,
             com.kidgamer0022.supernova.model.ClipType.CAMERA,
-            com.kidgamer0022.supernova.model.ClipType.LIGHT -> TrackType.EFFECTS
+            com.kidgamer0022.supernova.model.ClipType.LIGHT,
+            com.kidgamer0022.supernova.model.ClipType.BEAT_VISUALIZER -> TrackType.EFFECTS
+            com.kidgamer0022.supernova.model.ClipType.NESTED_COMP -> {
+                if (mainHasOverlap) TrackType.OVERLAY else TrackType.MAIN_VIDEO
+            }
             com.kidgamer0022.supernova.model.ClipType.VIDEO_SAMPLE -> {
                 if (isStillImage && mainHasOverlap) TrackType.OVERLAY else TrackType.MAIN_VIDEO
             }

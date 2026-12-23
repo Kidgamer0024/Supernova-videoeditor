@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Diamond
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FilterVintage
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RestartAlt
@@ -96,6 +97,7 @@ import com.kidgamer0022.supernova.model.TextConfig
 import com.kidgamer0022.supernova.model.TransformState
 import com.kidgamer0022.supernova.ui.EditorToolTab
 import com.kidgamer0022.supernova.ui.EditorViewModel
+import com.kidgamer0022.supernova.ui.components.workflow.WorkflowInspectorPanel
 import com.kidgamer0022.supernova.ui.theme.studioPalette
 import com.kidgamer0022.supernova.ui.theme.studioUiConfig
 import java.util.Locale
@@ -104,7 +106,8 @@ import kotlin.math.roundToInt
 internal enum class ProInspectorSection {
     TRANSFORM,
     EFFECT,
-    ADJUST
+    ADJUST,
+    WORKFLOW
 }
 
 private enum class ProTransformEditField {
@@ -130,6 +133,7 @@ internal fun ProfessionalInspectorCard(
     onSelectSection: (ProInspectorSection) -> Unit,
     onExitStudioTool: () -> Unit,
     onOpenAdd3DModal: () -> Unit,
+    onOpenFocusedTool: (ActiveFocusedTool) -> Unit = {},
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -194,6 +198,14 @@ internal fun ProfessionalInspectorCard(
                             onSelectSection(ProInspectorSection.ADJUST)
                         },
                         tag = "pro_inspector_tab_adjust",
+                        modifier = Modifier.weight(1f)
+                    )
+                    ProInspectorHeaderTab(
+                        label = "Workflow",
+                        icon = Icons.Default.FolderOpen,
+                        selected = !isStudioToolActive && activeSection == ProInspectorSection.WORKFLOW,
+                        onClick = { onSelectSection(ProInspectorSection.WORKFLOW) },
+                        tag = "pro_inspector_tab_workflow",
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -501,6 +513,15 @@ internal fun ProfessionalInspectorCard(
                                 onOpenFullWheels = { showFullGradingPanel = true }
                             )
                         }
+                    }
+                    ProInspectorSection.WORKFLOW -> {
+                        val allProjects by viewModel.allProjects.collectAsState()
+                        WorkflowInspectorPanel(
+                            viewModel = viewModel,
+                            project = project,
+                            allProjects = allProjects,
+                            onOpenFocusedTool = onOpenFocusedTool
+                        )
                     }
                 }
             }

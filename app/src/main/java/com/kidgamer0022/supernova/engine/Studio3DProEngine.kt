@@ -7,8 +7,12 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
+import com.kidgamer0022.supernova.model.Bone3DNode
+import com.kidgamer0022.supernova.model.CameraDof3DConfig
+import com.kidgamer0022.supernova.model.EnvironmentMap3DConfig
 import com.kidgamer0022.supernova.model.Face3D
 import com.kidgamer0022.supernova.model.Keyframe3DEntry
+import com.kidgamer0022.supernova.model.LodSystem3DConfig
 import com.kidgamer0022.supernova.model.Mesh3DData
 import com.kidgamer0022.supernova.model.Model3DConfig
 import com.kidgamer0022.supernova.model.Vec3
@@ -452,7 +456,11 @@ data class Studio3DProSettings(
     val ikTargetX: Float = 0.65f,
     val ikTargetY: Float = -0.2f,
     val constraintType: ConstraintType3D = ConstraintType3D.NONE,
-    val constraintTargetId: String? = null
+    val constraintTargetId: String? = null,
+    val envMap: EnvironmentMap3DConfig = EnvironmentMap3DConfig(),
+    val cameraDof: CameraDof3DConfig = CameraDof3DConfig(),
+    val lodSystem: LodSystem3DConfig = LodSystem3DConfig(),
+    val showSkeletonOverlay: Boolean = true
 )
 
 object ConstraintEvaluator3D {
@@ -575,5 +583,156 @@ object RenderPassExporter3D {
         }
         bmp.recycle()
         outFile
+    }
+}
+
+// ────────────────────────── LOD DECIMATION SYSTEM ──────────────────────────
+
+data class LodResult(
+    val mesh: Mesh3DData,
+    val tier: Int, // 0 = Full, 1 = Mid, 2 = Low/Far
+    val originalFaces: Int,
+    val activeFaces: Int
+)
+
+object LodMeshDecimator {
+    fun decimateForDistance(
+        mesh: Mesh3DData,
+        cameraDistance: Float,
+        config: LodSystem3DConfig?
+    ): LodResult {
+        val origFaces = mesh.faces.size
+        if (config == null || !config.enabled || origFaces < 12) {
+            return LodResult(mesh = mesh, tier = 0, originalFaces = origFaces, activeFaces = origFaces)
+        }
+        val tier = config.forcedTier?.coerceIn(0, 2) ?: when {
+            cameraDistance <= config.nearDistance -> 0
+            cameraDistance <= config.midDistance -> 1
+            else -> 2
+        }
+        if (tier == 0) {
+            return LodResult(mesh = mesh, tier = 0, originalFaces = origFaces, activeFaces = origFaces)
+        }
+        val keepRatio = if (tier == 1) {
+            ((1f + config.farDecimationRatio.coerceIn(0.15f, 0.9f)) * 0.5f).coerceIn(0.35f, 0.85f)
+        } else {
+            config.farDecimationRatio.coerceIn(0.15f, 0.85f)
+        }
+        val targetFaces = max(8, (origFaces * keepRatio).toInt())
+        if (targetFaces >= origFaces) {
+            return LodResult(mesh = mesh, tier = tier, originalFaces = origFaces, activeFaces = origFaces)
+        }
+        // Uniform stride subsampling of triangle mesh preserving silhouette distribution
+        val step = origFaces.toFloat() / targetFaces.toFloat()
+        val kept = ArrayList<Face3D>(targetFaces)
+        var acc = 0f
+        while (kept.size < targetFaces && acc.toInt() < origFaces) {
+            kept.add(mesh.faces[acc.toInt()])
+            acc += step
+        }
+        val decimated = Mesh3DData(
+            vertices = mesh.vertices,
+            faces = kept,
+            name = "${mesh.name}_LOD$tier"
+        )
+        return LodResult(
+            mesh = decimated,
+            tier = tier,
+            originalFaces = origFaces,
+            activeFaces = kept.size
+        )
+    }
+}
+
+// ────────────────────────── 3D SKELETON PRESETS & FK EVALUATOR ──────────────────────────
+
+data class BoneSegment3D(
+    val boneId: String,
+    val boneName: String,
+    val start: Vec3,
+    val end: Vec3
+)
+
+object Skeleton3DPresets {
+    fun humanoid(): List<Bone3DNode> = listOf(
+        Bone3DNode(id = "root", name = "Pelvis", parentId = null, length = 0.25f, rotZ = 0f),
+        Bone3DNode(id = "spine", name = "Spine", parentId = "root", length = 0.42f, rotX = 0f),
+        Bone3DNode(id = "chest", name = "Chest", parentId = "spine", length = 0.36f, rotX = 0f),
+        Bone3DNode(id = "head", name = "Head", parentId = "chest", length = 0.28f, rotX = 0f),
+        Bone3DNode(id = "l_arm", name = "Left Arm", parentId = "chest", length = 0.38f, rotZ = -115f),
+        Bone3DNode(id = "l_forearm", name = "Left Forearm", parentId = "l_arm", length = 0.32f, rotZ = -18f),
+        Bone3DNode(id = "r_arm", name = "Right Arm", parentId = "chest", length = 0.38f, rotZ = 115f),
+        Bone3DNode(id = "r_forearm", name = "Right Forearm", parentId = "r_arm", length = 0.32f, rotZ = 18f),
+        Bone3DNode(id = "l_leg", name = "Left Thigh", parentId = "root", length = 0.46f, rotZ = -165f),
+        Bone3DNode(id = "l_shin", name = "Left Shin", parentId = "l_leg", length = 0.42f, rotZ = -8f),
+        Bone3DNode(id = "r_leg", name = "Right Thigh", parentId = "root", length = 0.46f, rotZ = 165f),
+        Bone3DNode(id = "r_shin", name = "Right Shin", parentId = "r_leg", length = 0.42f, rotZ = 8f)
+    )
+
+    fun quadruped(): List<Bone3DNode> = listOf(
+        Bone3DNode(id = "hip", name = "Hip", parentId = null, length = 0.35f, rotZ = 90f),
+        Bone3DNode(id = "spine", name = "Spine", parentId = "hip", length = 0.45f, rotZ = 0f),
+        Bone3DNode(id = "shoulder", name = "Shoulder", parentId = "spine", length = 0.30f, rotZ = -20f),
+        Bone3DNode(id = "neck", name = "Neck", parentId = "shoulder", length = 0.28f, rotZ = -45f),
+        Bone3DNode(id = "tail", name = "Tail", parentId = "hip", length = 0.36f, rotZ = 140f),
+        Bone3DNode(id = "fl_leg", name = "Front Left Leg", parentId = "shoulder", length = 0.44f, rotZ = 160f),
+        Bone3DNode(id = "fr_leg", name = "Front Right Leg", parentId = "shoulder", length = 0.44f, rotZ = 175f),
+        Bone3DNode(id = "bl_leg", name = "Back Left Leg", parentId = "hip", length = 0.44f, rotZ = 150f),
+        Bone3DNode(id = "br_leg", name = "Back Right Leg", parentId = "hip", length = 0.44f, rotZ = 165f)
+    )
+
+    fun evaluateWorldSegments(bones: List<Bone3DNode>): List<BoneSegment3D> {
+        if (bones.isEmpty()) return emptyList()
+        val endMap = mutableMapOf<String, Vec3>()
+        val rotMap = mutableMapOf<String, Vec3>()
+        val byId = bones.associateBy { it.id }
+        val result = ArrayList<BoneSegment3D>(bones.size)
+
+        fun resolve(node: Bone3DNode, depth: Int = 0): Pair<Vec3, Vec3> {
+            if (depth > 20) return Vec3(0f, 0f, 0f) to Vec3(0f, 0f, 0f)
+            val cachedEnd = endMap[node.id]
+            val cachedRot = rotMap[node.id]
+            if (cachedEnd != null && cachedRot != null) return cachedEnd to cachedRot
+
+            val parent = node.parentId?.let { byId[it] }
+            val (start, parentRot) = if (parent != null) resolve(parent, depth + 1) else Vec3(0f, 0.3f, 0f) to Vec3(0f, 0f, 0f)
+            val totalRotX = parentRot.x + node.rotX
+            val totalRotY = parentRot.y + node.rotY
+            val totalRotZ = parentRot.z + node.rotZ
+
+            // Base vector points UP (-Y in screen/canvas space)
+            var dx = 0f
+            var dy = -node.length.coerceIn(0.05f, 3.0f)
+            var dz = 0f
+
+            val rz = Math.toRadians(totalRotZ.toDouble()).toFloat()
+            val rx = Math.toRadians(totalRotX.toDouble()).toFloat()
+            val ry = Math.toRadians(totalRotY.toDouble()).toFloat()
+
+            // Apply Z, X, Y rotations
+            val x1 = dx * cos(rz) - dy * sin(rz)
+            val y1 = dx * sin(rz) + dy * cos(rz)
+            dx = x1; dy = y1
+
+            val y2 = dy * cos(rx) - dz * sin(rx)
+            val z2 = dy * sin(rx) + dz * cos(rx)
+            dy = y2; dz = z2
+
+            val x3 = dx * cos(ry) + dz * sin(ry)
+            val z3 = -dx * sin(ry) + dz * cos(ry)
+            dx = x3; dz = z3
+
+            val end = Vec3(start.x + dx, start.y + dy, start.z + dz)
+            val totalRot = Vec3(totalRotX, totalRotY, totalRotZ)
+            endMap[node.id] = end
+            rotMap[node.id] = totalRot
+            result.add(BoneSegment3D(node.id, node.name, start, end))
+            return end to totalRot
+        }
+
+        for (bone in bones) {
+            resolve(bone)
+        }
+        return result
     }
 }

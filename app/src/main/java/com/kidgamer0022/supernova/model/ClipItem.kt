@@ -13,7 +13,9 @@ enum class ClipType(val label: String) {
     NULL_OBJECT("Null Object"),
     CAMERA("Camera Rig"),
     MODEL_3D("3D Model"),
-    LIGHT("Light Source")
+    LIGHT("Light Source"),
+    NESTED_COMP("Nested Comp"),
+    BEAT_VISUALIZER("Beat Visualizer")
 }
 
 enum class ShapeType(val label: String) {
@@ -432,6 +434,95 @@ data class TransformState(
     val pivotY: Float = 0f
 )
 
+data class ClipMarker(
+    val id: String = UUID.randomUUID().toString(),
+    val timeMs: Long = 0L,
+    val name: String = "Marker",
+    val colorHex: Long = 0xFF00E5FFL
+)
+
+data class ChromaKeyConfig(
+    val enabled: Boolean = false,
+    val keyColorHex: Long = 0xFF00B140L,
+    val similarity: Float = 0.34f,
+    val softness: Float = 0.16f,
+    val spillSuppression: Float = 0.65f
+)
+
+data class AudioEnvelopePoint(
+    val timeFraction: Float = 0f,
+    val gain: Float = 1f
+)
+
+data class AudioProcessingConfig(
+    val eqLowDb: Float = 0f,
+    val eqMidDb: Float = 0f,
+    val eqHighDb: Float = 0f,
+    val pan: Float = 0f,
+    val pitchSemitones: Float = 0f,
+    val duckingEnabled: Boolean = false,
+    val duckingReductionDb: Float = -12f,
+    val isSpeechTrigger: Boolean = false,
+    val reverbMix: Float = 0f,
+    val reverbRoomSize: Float = 0.5f,
+    val echoDelayMs: Long = 0L,
+    val echoFeedback: Float = 0.25f,
+    val noiseGateThresholdDb: Float = -60f,
+    val noiseGateReduction: Float = 0.8f,
+    val volumeEnvelope: List<AudioEnvelopePoint> = emptyList()
+)
+
+enum class BeatVisualizerStyle(val label: String) {
+    SPECTRUM_BARS("Spectrum Bars"),
+    RADIAL_PULSE("Radial Pulse"),
+    WAVEFORM_RIBBON("Waveform Ribbon"),
+    NEON_RING("Neon Ring")
+}
+
+data class BeatVisualizerConfig(
+    val style: BeatVisualizerStyle = BeatVisualizerStyle.SPECTRUM_BARS,
+    val primaryColorHex: Long = 0xFF00E5FFL,
+    val secondaryColorHex: Long = 0xFFFF2E93L,
+    val sensitivity: Float = 0.75f,
+    val barCount: Int = 28,
+    val glowIntensity: Float = 0.65f,
+    val sourceAudioClipId: String? = null
+)
+
+data class NestedCompConfig(
+    val sourceProjectId: String,
+    val sourceProjectTitle: String,
+    val startOffsetMs: Long = 0L
+)
+
+data class StabilizationOffsetPoint(
+    val timeMs: Long,
+    val shiftX: Float,
+    val shiftY: Float
+)
+
+data class StabilizationConfig(
+    val enabled: Boolean = false,
+    val strength: Float = 0.7f,
+    val cropZoom: Float = 1.08f,
+    val horizonLock: Boolean = false,
+    val offsets: List<StabilizationOffsetPoint> = emptyList()
+)
+
+data class MultiCamAngle(
+    val label: String,
+    val mediaUri: String? = null,
+    val assetResId: Int? = null,
+    val colorHex: Long = 0xFF1F2A44L,
+    val syncOffsetMs: Long = 0L
+)
+
+data class MultiCamConfig(
+    val groupId: String = UUID.randomUUID().toString(),
+    val activeAngleIndex: Int = 0,
+    val angles: List<MultiCamAngle> = emptyList()
+)
+
 data class ClipItem(
     val id: String = UUID.randomUUID().toString(),
     val trackId: String = "",
@@ -469,6 +560,13 @@ data class ClipItem(
     val waveformSamples: List<Float> = emptyList(),
     val cameraTrackPoints: List<CameraTrackPoint> = emptyList(),
     val beatMarkersMs: List<Long> = emptyList(),
+    val markers: List<ClipMarker> = emptyList(),
+    val chromaKey: ChromaKeyConfig? = null,
+    val audioProcessing: AudioProcessingConfig = AudioProcessingConfig(),
+    val beatVisualizerConfig: BeatVisualizerConfig? = null,
+    val nestedCompConfig: NestedCompConfig? = null,
+    val stabilizationConfig: StabilizationConfig? = null,
+    val multiCamConfig: MultiCamConfig? = null,
     val zOrder: Int = 0
 ) {
     val endTimeMs: Long

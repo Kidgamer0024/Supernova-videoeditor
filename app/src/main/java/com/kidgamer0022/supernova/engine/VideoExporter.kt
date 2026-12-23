@@ -142,6 +142,9 @@ object VideoExporter {
 
         try {
             val (targetW, targetH) = computeExportDimensions(project.aspectRatio, resolution)
+            val hasAudio = AudioDspEngine.hasAudibleTimelineAudio(project)
+            val videoTargetFile = if (hasAudio) File(exportsDir, "video_only_${System.currentTimeMillis()}.mp4") else outFile
+
             val encodeDimensions = try {
                 encodeFramesToFile(
                     context = appContext,
@@ -149,19 +152,22 @@ object VideoExporter {
                     bitmapCache = bitmapCache,
                     retrieverCache = retrieverCache,
                     gifCache = gifCache,
-                    outFile = outFile,
+                    outFile = videoTargetFile,
                     width = targetW,
                     height = targetH,
                     fps = fps,
                     bitrateMbps = effectiveBitrate,
                     totalFrames = totalFrames,
-                    onProgress = onProgress
+                    onProgress = { prog, cur, tot ->
+                        val scaledProg = if (hasAudio) prog * 0.90f else prog
+                        onProgress(scaledProg, cur, tot)
+                    }
                 )
                 targetW to targetH
             } catch (primaryError: Exception) {
                 if (resolution == ExportResolution.UHD_4K) {
                     Log.w(TAG, "4K encoder failed (${primaryError.message}), falling back to 1080p", primaryError)
-                    outFile.delete()
+                    videoTargetFile.delete()
                     val (fallbackW, fallbackH) = computeExportDimensions(project.aspectRatio, ExportResolution.FHD_1080P)
                     encodeFramesToFile(
                         context = appContext,
@@ -169,18 +175,37 @@ object VideoExporter {
                         bitmapCache = bitmapCache,
                         retrieverCache = retrieverCache,
                         gifCache = gifCache,
-                        outFile = outFile,
+                        outFile = videoTargetFile,
                         width = fallbackW,
                         height = fallbackH,
                         fps = fps,
                         bitrateMbps = bitrateMbpsOverride ?: ExportResolution.FHD_1080P.bitrateMbps,
                         totalFrames = totalFrames,
-                        onProgress = onProgress
+                        onProgress = { prog, cur, tot ->
+                            val scaledProg = if (hasAudio) prog * 0.90f else prog
+                            onProgress(scaledProg, cur, tot)
+                        }
                     )
                     fallbackW to fallbackH
                 } else {
                     throw primaryError
                 }
+            }
+
+            if (hasAudio && videoTargetFile != outFile) {
+                val muxed = AudioDspEngine.muxTimelineAudioWithVideo(
+                    context = appContext,
+                    project = project,
+                    videoOnlyFile = videoTargetFile,
+                    outMp4File = outFile
+                )
+                if (!muxed) {
+                    if (outFile.exists()) outFile.delete()
+                    videoTargetFile.renameTo(outFile)
+                } else {
+                    videoTargetFile.delete()
+                }
+                onProgress(1f, totalFrames, totalFrames)
             }
 
             val galleryResult = saveToMediaStoreGallery(appContext, outFile, "${safeName}.mp4")
@@ -354,9 +379,12 @@ object VideoExporter {
         gifCache: Map<String, DecodedGifSequence>,
         timeMs: Long,
         canvasW: Int,
-        canvasH: Int
+        canvasH: Int,
+        clearBackground: Boolean = true
     ) {
-        canvas.drawColor(Color.parseColor("#0A0A0F"))
+        if (clearBackground) {
+            canvas.drawColor(Color.parseColor("#0A0A0F"))
+        }
 
         val activeClips = project.orderedVisualLayers(includeAudioTracks = false)
             .asSequence()
@@ -507,7 +535,19 @@ object VideoExporter {
                             ?: videoRet.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                     }.getOrNull()
                 }
-                gifFrame ?: dynamicSequential ?: transientRetrieverBmp ?: bitmapCache[clip.id]
+                val baseBmp = gifFrame ?: dynamicSequential ?: transientRetrieverBmp ?: bitmapCache[clip.id]
+                val ck = clip.chromaKey
+                if (baseBmp != null && !baseBmp.isRecycled && ck != null && ck.enabled) {
+                    VideoVfxProEngine.applyChromaKey(
+                        source = baseBmp,
+                        keyColorHex = ck.keyColorHex,
+                        similarity = ck.similarity,
+                        softness = ck.softness,
+                        spillSuppression = ck.spillSuppression
+                    )
+                } else {
+                    baseBmp
+                }
             } else null
 
             fun drawClipRaw(
@@ -711,6 +751,41 @@ object VideoExporter {
                                 )
                             }
                             canvas.drawRect(-canvasW / 2f, -canvasH / 2f, canvasW / 2f, canvasH / 2f, vigPaint)
+                        }
+                    }
+                    ClipType.BEAT_VISUALIZER -> {
+                        BeatVisualizerRenderer.drawBeatVisualizerAndroidCanvas(
+                            canvas = canvas,
+                            project = project,
+                            clip = clip,
+                            currentTimeMs = timeMs,
+                            canvasW = canvasW.toFloat(),
+                            canvasH = canvasH.toFloat(),
+                            alpha = subOpacity
+                        )
+                    }
+                    ClipType.NESTED_COMP -> {
+                        val nc = clip.nestedCompConfig
+                        val nestedProj = nc?.let { NestedCompositionRegistry.get(it.sourceProjectId) }
+                        if (nestedProj != null && nestedProj.id != project.id) {
+                            val nestedDur = nestedProj.durationMs.coerceAtLeast(500L)
+                            val srcMs = KeyframeEvaluator.mapTimelineToSourceTimeMs(clip, timeMs)
+                            val nestedTime = ((srcMs + nc.startOffsetMs) % nestedDur + nestedDur) % nestedDur
+                            canvas.save()
+                            canvas.translate(-canvasW / 2f, -canvasH / 2f)
+                            renderProjectFrame(
+                                context = context,
+                                canvas = canvas,
+                                project = nestedProj,
+                                bitmapCache = bitmapCache,
+                                retrieverCache = retrieverCache,
+                                gifCache = gifCache,
+                                timeMs = nestedTime,
+                                canvasW = canvasW,
+                                canvasH = canvasH,
+                                clearBackground = false
+                            )
+                            canvas.restore()
                         }
                     }
                     ClipType.AUDIO, ClipType.NULL_OBJECT, ClipType.CAMERA -> {

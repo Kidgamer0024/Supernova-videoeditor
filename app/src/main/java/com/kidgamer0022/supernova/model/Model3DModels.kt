@@ -79,6 +79,56 @@ data class Mesh3DData(
     val name: String
 )
 
+data class Bone3DNode(
+    val id: String,
+    val name: String,
+    val parentId: String? = null,
+    val length: Float = 0.45f,
+    val rotX: Float = 0f,
+    val rotY: Float = 0f,
+    val rotZ: Float = 0f
+)
+
+enum class EnvironmentHdrPreset(
+    val label: String,
+    val skyHex: Long,
+    val horizonHex: Long,
+    val groundHex: Long,
+    val rimLightHex: Long
+) {
+    STUDIO_SOFTBOX("Studio Softbox", 0xFF283044L, 0xFF4F5D75L, 0xFF141822L, 0xFFFFFFFFL),
+    NEON_ALLEY("Neon Alley HDR", 0xFF1A0933L, 0xFF00D2FFL, 0xFF240B36L, 0xFFFF2E93L),
+    GOLDEN_HOUR("Golden Hour HDR", 0xFF3E4E88L, 0xFFFF9E44L, 0xFF2E1E14L, 0xFFFFD166L),
+    ARCTIC_SKY("Arctic Overcast", 0xFF9AC5E8L, 0xFFEAF4FBL, 0xFF6B859EL, 0xFFE0F7FAL),
+    DARK_WAREHOUSE("Dark Warehouse", 0xFF0B0E14L, 0xFF2B3548L, 0xFF05070AL, 0xFF7BE8FFL),
+    CUSTOM_IMAGE("Custom HDR / Image", 0xFF1B2336L, 0xFF385A7CL, 0xFF0D1119L, 0xFFFFFFFFL)
+}
+
+data class EnvironmentMap3DConfig(
+    val enabled: Boolean = false,
+    val preset: EnvironmentHdrPreset = EnvironmentHdrPreset.STUDIO_SOFTBOX,
+    val customImageUri: String? = null,
+    val intensity: Float = 0.7f,
+    val rotationDeg: Float = 0f,
+    val backgroundBlur: Float = 0.35f
+)
+
+data class CameraDof3DConfig(
+    val enabled: Boolean = false,
+    val focalDistance: Float = 3.2f,
+    val apertureFStop: Float = 2.8f,
+    val blurStrength: Float = 0.6f,
+    val focusObjectId: String? = null
+)
+
+data class LodSystem3DConfig(
+    val enabled: Boolean = false,
+    val nearDistance: Float = 2.5f,
+    val midDistance: Float = 5.0f,
+    val farDecimationRatio: Float = 0.35f,
+    val forcedTier: Int? = null
+)
+
 data class Model3DConfig(
     val source: Model3DSource = Model3DSource.PRIMITIVE,
     val primitiveShape: Primitive3DShape = Primitive3DShape.CUBE,
@@ -107,7 +157,11 @@ data class Model3DConfig(
     val lightAzimuthDeg: Float = 40f,
     val lightElevationDeg: Float = 35f,
     val renderMode: RenderMode3D = RenderMode3D.SHADED,
-    val showEdges: Boolean = true
+    val showEdges: Boolean = true,
+    val skeleton: List<Bone3DNode> = emptyList(),
+    val envMap: EnvironmentMap3DConfig? = null,
+    val cameraDof: CameraDof3DConfig? = null,
+    val lodSystem: LodSystem3DConfig? = null
 )
 
 data class Keyframe3DEntry(

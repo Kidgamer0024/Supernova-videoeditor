@@ -6,10 +6,13 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaPlayer
 import android.media.PlaybackParams
+import android.media.audiofx.Equalizer
+import android.media.audiofx.PresetReverb
 import android.net.Uri
 import android.os.Build
 import android.util.Log
 import com.kidgamer0022.supernova.data.DeviceMediaScanner
+import com.kidgamer0022.supernova.model.AudioProcessingConfig
 import com.kidgamer0022.supernova.model.ClipItem
 import com.kidgamer0022.supernova.model.ClipType
 import com.kidgamer0022.supernova.model.Project
@@ -17,6 +20,8 @@ import com.kidgamer0022.supernova.model.TrackType
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
+import kotlin.math.pow
+import kotlin.math.roundToInt
 
 private const val AUDIO_PLAYER_TAG = "TimelineAudioPlayer"
 
@@ -34,7 +39,13 @@ class TimelineAudioPlayer(context: Context) {
         val durationMs: Long,
         var lastSpeed: Float,
         var lastPreservePitch: Boolean,
-        var lastVolume: Float,
+        var lastPitchRatio: Float,
+        var lastLeftVol: Float,
+        var lastRightVol: Float,
+        var equalizer: Equalizer? = null,
+        var presetReverb: PresetReverb? = null,
+        var lastEqKey: String = "",
+        var lastReverbKey: String = "",
         var lastEstimatedSourceMs: Long = 0L,
         var lastWallClockNano: Long = 0L,
         var lastHardSeekWallMs: Long = 0L,
@@ -120,7 +131,17 @@ class TimelineAudioPlayer(context: Context) {
                 val uriString = clip.mediaUri ?: continue
                 val desiredSourceMs = KeyframeEvaluator.mapTimelineToSourceTimeMs(clip, currentTimeMs)
                 val targetSpeed = (clip.speed * globalSpeed).coerceIn(0.25f, 4.0f)
-                val targetVolume = clip.volume.coerceIn(0f, 1f)
+                val ap = clip.audioProcessing
+                val relMs = (currentTimeMs - clip.startTimeMs).coerceAtLeast(0L)
+                val clipFrac = (relMs.toFloat() / clip.durationMs.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+                val envGain = AudioDspEngine.evaluateEnvelopeGain(ap, clipFrac)
+                val duckGain = AudioDspEngine.computeDuckingGain(clip, project, currentTimeMs)
+                val gateGain = AudioDspEngine.computeLiveNoiseGateGain(clip, relMs)
+                val combinedMasterVol = (clip.volume * envGain * duckGain * gateGain).coerceIn(0f, 2f)
+                val (rawL, rawR) = AudioDspEngine.computeStereoGains(combinedMasterVol, ap.pan)
+                val leftVol = rawL.coerceIn(0f, 1f)
+                val rightVol = rawR.coerceIn(0f, 1f)
+                val pitchRatio = 2.0.pow(ap.pitchSemitones.coerceIn(-12f, 12f) / 12.0).toFloat()
 
                 val existing = activePlayers[clip.id]
                 if (existing == null) {
@@ -129,7 +150,10 @@ class TimelineAudioPlayer(context: Context) {
                         initialSeekMs = desiredSourceMs,
                         speed = targetSpeed,
                         preservePitch = clip.preserveAudioPitch,
-                        volume = targetVolume,
+                        pitchRatio = pitchRatio,
+                        leftVol = leftVol,
+                        rightVol = rightVol,
+                        audioProcessing = ap,
                         isPlaying = isPlaying
                     )
                     if (created != null) {
@@ -166,7 +190,10 @@ class TimelineAudioPlayer(context: Context) {
                             desiredSourceMs = desiredSourceMs,
                             speed = targetSpeed,
                             preservePitch = clip.preserveAudioPitch,
-                            volume = targetVolume
+                            pitchRatio = pitchRatio,
+                            leftVol = leftVol,
+                            rightVol = rightVol,
+                            audioProcessing = ap
                         )
                     }
                 }
@@ -179,7 +206,10 @@ class TimelineAudioPlayer(context: Context) {
         initialSeekMs: Long,
         speed: Float,
         preservePitch: Boolean,
-        volume: Float,
+        pitchRatio: Float,
+        leftVol: Float,
+        rightVol: Float,
+        audioProcessing: AudioProcessingConfig,
         isPlaying: Boolean
     ): PlayerEntry? {
         val player = MediaPlayer()
@@ -210,8 +240,8 @@ class TimelineAudioPlayer(context: Context) {
             val mediaDuration = player.duration.takeIf { it > 0 }?.toLong() ?: 1000L
             val clampedSeek = initialSeekMs.coerceIn(0L, (mediaDuration - 30L).coerceAtLeast(0L))
 
-            player.setVolume(volume, volume)
-            applySpeedParams(player, speed, preservePitch)
+            player.setVolume(leftVol, rightVol)
+            applySpeedParams(player, speed, preservePitch, pitchRatio)
 
             val nowNano = System.nanoTime()
             val nowWallMs = System.currentTimeMillis()
@@ -222,13 +252,16 @@ class TimelineAudioPlayer(context: Context) {
                 durationMs = mediaDuration,
                 lastSpeed = speed,
                 lastPreservePitch = preservePitch,
-                lastVolume = volume,
+                lastPitchRatio = pitchRatio,
+                lastLeftVol = leftVol,
+                lastRightVol = rightVol,
                 lastEstimatedSourceMs = clampedSeek,
                 lastWallClockNano = nowNano,
                 lastHardSeekWallMs = nowWallMs,
                 isSeeking = false,
                 completed = false
             )
+            applyAudioFx(entry, audioProcessing)
 
             player.setOnCompletionListener {
                 entry.completed = true
@@ -280,21 +313,28 @@ class TimelineAudioPlayer(context: Context) {
         desiredSourceMs: Long,
         speed: Float,
         preservePitch: Boolean,
-        volume: Float
+        pitchRatio: Float,
+        leftVol: Float,
+        rightVol: Float,
+        audioProcessing: AudioProcessingConfig
     ) {
         runCatching {
-            // 1. Dynamic volume updates (smooth keyframing or slider edits)
-            if (abs(entry.lastVolume - volume) > 0.01f) {
-                entry.player.setVolume(volume, volume)
-                entry.lastVolume = volume
+            // 1. Dynamic stereo volume updates (envelope, ducking, gate, pan)
+            if (abs(entry.lastLeftVol - leftVol) > 0.01f || abs(entry.lastRightVol - rightVol) > 0.01f) {
+                entry.player.setVolume(leftVol, rightVol)
+                entry.lastLeftVol = leftVol
+                entry.lastRightVol = rightVol
             }
 
             // 2. Playback speed & pitch changes
-            if (abs(entry.lastSpeed - speed) > 0.02f || entry.lastPreservePitch != preservePitch) {
-                applySpeedParams(entry.player, speed, preservePitch)
+            if (abs(entry.lastSpeed - speed) > 0.02f || entry.lastPreservePitch != preservePitch || abs(entry.lastPitchRatio - pitchRatio) > 0.01f) {
+                applySpeedParams(entry.player, speed, preservePitch, pitchRatio)
                 entry.lastSpeed = speed
                 entry.lastPreservePitch = preservePitch
+                entry.lastPitchRatio = pitchRatio
             }
+
+            applyAudioFx(entry, audioProcessing)
 
             // 3. Clip duration boundary
             if (desiredSourceMs >= entry.durationMs) {
@@ -364,12 +404,18 @@ class TimelineAudioPlayer(context: Context) {
         }
     }
 
-    private fun applySpeedParams(player: MediaPlayer, speed: Float, preservePitch: Boolean) {
+    private fun applySpeedParams(
+        player: MediaPlayer,
+        speed: Float,
+        preservePitch: Boolean,
+        pitchRatio: Float
+    ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             runCatching {
-                val isStandardSpeed = abs(speed - 1.0f) < 0.02f
-                if (isStandardSpeed && preservePitch) {
-                    // Standard 1.0x playback: only set if player already had custom params
+                val basePitch = if (preservePitch) 1.0f else speed
+                val targetPitch = (basePitch * pitchRatio).coerceIn(0.4f, 2.5f)
+                val isStandard = abs(speed - 1.0f) < 0.02f && abs(targetPitch - 1.0f) < 0.02f
+                if (isStandard) {
                     val currentParams = runCatching { player.playbackParams }.getOrNull()
                     if (currentParams != null && (currentParams.speed != 1.0f || currentParams.pitch != 1.0f)) {
                         player.playbackParams = PlaybackParams().apply {
@@ -380,15 +426,69 @@ class TimelineAudioPlayer(context: Context) {
                 } else {
                     player.playbackParams = PlaybackParams().apply {
                         this.speed = speed
-                        this.pitch = if (preservePitch) 1.0f else speed
+                        this.pitch = targetPitch
                     }
                 }
             }
         }
     }
 
+    private fun applyAudioFx(entry: PlayerEntry, cfg: AudioProcessingConfig) {
+        val eqKey = "${cfg.eqLowDb}|${cfg.eqMidDb}|${cfg.eqHighDb}"
+        if (eqKey != entry.lastEqKey) {
+            entry.lastEqKey = eqKey
+            val needsEq = abs(cfg.eqLowDb) > 0.25f || abs(cfg.eqMidDb) > 0.25f || abs(cfg.eqHighDb) > 0.25f
+            if (needsEq) {
+                runCatching {
+                    val eq = entry.equalizer ?: Equalizer(0, entry.player.audioSessionId).also {
+                        entry.equalizer = it
+                    }
+                    eq.enabled = true
+                    val bands = eq.numberOfBands.toInt()
+                    val range = eq.bandLevelRange
+                    val minLv = range[0].toInt()
+                    val maxLv = range[1].toInt()
+                    for (b in 0 until bands) {
+                        val frac = if (bands > 1) b.toFloat() / (bands - 1) else 0.5f
+                        val gainDb = when {
+                            frac < 0.34f -> cfg.eqLowDb
+                            frac < 0.68f -> cfg.eqMidDb
+                            else -> cfg.eqHighDb
+                        }
+                        val targetMb = ((gainDb / 12f) * maxOf(abs(minLv), abs(maxLv))).roundToInt().coerceIn(minLv, maxLv)
+                        eq.setBandLevel(b.toShort(), targetMb.toShort())
+                    }
+                }
+            } else {
+                entry.equalizer?.let { eq -> runCatching { eq.enabled = false } }
+            }
+        }
+
+        val revKey = "${cfg.reverbMix}|${cfg.reverbRoomSize}"
+        if (revKey != entry.lastReverbKey) {
+            entry.lastReverbKey = revKey
+            if (cfg.reverbMix > 0.04f) {
+                runCatching {
+                    val rev = entry.presetReverb ?: PresetReverb(0, entry.player.audioSessionId).also {
+                        entry.presetReverb = it
+                    }
+                    rev.preset = when {
+                        cfg.reverbRoomSize < 0.35f -> PresetReverb.PRESET_SMALLROOM
+                        cfg.reverbRoomSize < 0.7f -> PresetReverb.PRESET_MEDIUMHALL
+                        else -> PresetReverb.PRESET_LARGEHALL
+                    }
+                    rev.enabled = true
+                }
+            } else {
+                entry.presetReverb?.let { rev -> runCatching { rev.enabled = false } }
+            }
+        }
+    }
+
     private fun releaseEntry(entry: PlayerEntry?) {
         if (entry == null) return
+        runCatching { entry.equalizer?.release() }
+        runCatching { entry.presetReverb?.release() }
         runCatching {
             entry.player.setOnSeekCompleteListener(null)
             entry.player.setOnCompletionListener(null)

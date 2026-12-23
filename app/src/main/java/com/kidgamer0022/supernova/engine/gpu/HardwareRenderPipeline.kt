@@ -295,6 +295,7 @@ class HardwareRenderPipeline {
                 _hardwareAccelerationEnabled.value &&
                 glSurfaceAttached &&
                 (clip.type == ClipType.VIDEO_SAMPLE || clip.type == ClipType.COLOR_BG) &&
+                clip.chromaKey?.enabled != true &&
                 clip.masks.isEmpty() &&
                 clip.effects.none { it.isEnabled } &&
                 !(clip.motionBlur.enabled && (abs(velDx) > 0.4f || abs(velDy) > 0.4f))

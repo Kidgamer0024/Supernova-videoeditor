@@ -21,14 +21,31 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Compare
+import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEmotions
+import androidx.compose.material.icons.filled.Equalizer
+import androidx.compose.material.icons.filled.FastRewind
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Hd
+import androidx.compose.material.icons.filled.HearingDisabled
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.LinkOff
+import androidx.compose.material.icons.filled.Loop
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PauseCircle
+import androidx.compose.material.icons.filled.SurroundSound
+import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.Title
+import androidx.compose.material.icons.filled.VideoCameraBack
+import androidx.compose.material.icons.filled.VideoStable
+import androidx.compose.material.icons.filled.VolumeDown
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -103,9 +120,53 @@ enum class EditorDockOption(
     REMOVE_BG("remove_bg", clipSelectedOnly = true),
     UPSCALE("upscale", clipSelectedOnly = true),
     COLORIZE("colorize", clipSelectedOnly = true),
-    DEPTH_CLOUD("depth_cloud", clipSelectedOnly = true);
+    DEPTH_CLOUD("depth_cloud", clipSelectedOnly = true),
+
+    // Dedicated Video Tools (unique, integrated on the same row as Add — Freeze/Reverse reuse CLIP_FREEZE/CLIP_REVERSE)
+    VIDEO_STABILIZE("video_stabilize"),
+    VIDEO_MULTICAM("video_multicam"),
+    VIDEO_LOOP("video_loop"),
+    VIDEO_CHROMA_KEY("video_chroma_key"),
+    VIDEO_COMPARE("video_compare"),
+    VIDEO_MARKERS("video_markers"),
+    VIDEO_NESTED_COMP("video_nested_comp"),
+    VIDEO_SCENE_DETECT("video_scene_detect"),
+
+    // Dedicated Audio FX (integrated on the same row as Add when an audio clip is selected)
+    AUDIO_EQ("audio_eq"),
+    AUDIO_DUCKING("audio_ducking"),
+    AUDIO_REVERB("audio_reverb"),
+    AUDIO_PAN("audio_pan"),
+    AUDIO_GATE("audio_gate"),
+    AUDIO_PITCH("audio_pitch"),
+    AUDIO_ENVELOPE("audio_envelope"),
+    AUDIO_BEAT_VIZ("audio_beat_viz");
 
     companion object {
+        val videoToolsDeck: List<EditorDockOption> = listOf(
+            VIDEO_STABILIZE,
+            VIDEO_MULTICAM,
+            VIDEO_LOOP,
+            VIDEO_CHROMA_KEY,
+            VIDEO_COMPARE,
+            VIDEO_MARKERS,
+            CLIP_FREEZE,
+            CLIP_REVERSE,
+            VIDEO_NESTED_COMP,
+            VIDEO_SCENE_DETECT
+        )
+
+        val audioFxDeck: List<EditorDockOption> = listOf(
+            AUDIO_EQ,
+            AUDIO_DUCKING,
+            AUDIO_REVERB,
+            AUDIO_PAN,
+            AUDIO_GATE,
+            AUDIO_PITCH,
+            AUDIO_ENVELOPE,
+            AUDIO_BEAT_VIZ
+        )
+
         private val standardDefaultOrder = listOf(
             ADD,
             EDIT,
@@ -127,13 +188,19 @@ enum class EditorDockOption(
             CLIP_EFFECTS,
             CLIP_DELETE,
             CLIP_SPEED,
-            CLIP_CROP,
             CLIP_DUPLICATE,
             CLIP_REPLACE,
             CLIP_FREEZE,
             CLIP_REVERSE,
             LINK,
-            CLIP_UNLINK,
+            VIDEO_STABILIZE,
+            VIDEO_MULTICAM,
+            VIDEO_LOOP,
+            VIDEO_CHROMA_KEY,
+            VIDEO_COMPARE,
+            VIDEO_MARKERS,
+            VIDEO_NESTED_COMP,
+            VIDEO_SCENE_DETECT,
             REMOVE_BG,
             UPSCALE,
             COLORIZE,
@@ -160,7 +227,35 @@ enum class EditorDockOption(
             FILTERS,
             CLIP_CROP,
             CLIP_DELETE,
+            CLIP_FREEZE,
+            CLIP_REVERSE,
+            VIDEO_STABILIZE,
+            VIDEO_MULTICAM,
+            VIDEO_LOOP,
+            VIDEO_CHROMA_KEY,
+            VIDEO_COMPARE,
+            VIDEO_MARKERS,
+            VIDEO_NESTED_COMP,
+            VIDEO_SCENE_DETECT,
             REMOVE_BG
+        )
+
+        private val audioClipSelectedOrder = listOf(
+            ADD,
+            CLIP_SPLIT,
+            CLIP_VOLUME,
+            CLIP_SPEED,
+            CLIP_DUPLICATE,
+            CLIP_DELETE,
+            CLIP_REVERSE,
+            AUDIO_EQ,
+            AUDIO_DUCKING,
+            AUDIO_REVERB,
+            AUDIO_PAN,
+            AUDIO_GATE,
+            AUDIO_PITCH,
+            AUDIO_ENVELOPE,
+            AUDIO_BEAT_VIZ
         )
 
         fun forSelectionState(
@@ -168,6 +263,9 @@ enum class EditorDockOption(
             isSimpleMode: Boolean = false,
             selectedClipType: ClipType? = null
         ): List<EditorDockOption> {
+            if (hasSelectedClip && selectedClipType == ClipType.AUDIO) {
+                return audioClipSelectedOrder
+            }
             val supportsQuickEdit = hasSelectedClip && selectedClipType?.isQuickEditableRigOrGraphic() == true
             if (isSimpleMode) {
                 if (!hasSelectedClip) return simpleDefaultOrder
@@ -551,11 +649,68 @@ fun EditorBottomBar(
                                 )
                             }
                         }
+                        EditorDockOption.VIDEO_STABILIZE,
+                        EditorDockOption.VIDEO_MULTICAM,
+                        EditorDockOption.VIDEO_LOOP,
+                        EditorDockOption.VIDEO_CHROMA_KEY,
+                        EditorDockOption.VIDEO_COMPARE,
+                        EditorDockOption.VIDEO_MARKERS,
+                        EditorDockOption.VIDEO_NESTED_COMP,
+                        EditorDockOption.VIDEO_SCENE_DETECT -> {
+                            val (label, icon) = dockMetaForContextualTool(option)
+                            StandardDockItem(
+                                tag = option.tag,
+                                label = label,
+                                icon = icon,
+                                tint = dockIconSlate,
+                                onClick = { onOptionClick(option) }
+                            )
+                        }
+                        EditorDockOption.AUDIO_EQ,
+                        EditorDockOption.AUDIO_DUCKING,
+                        EditorDockOption.AUDIO_REVERB,
+                        EditorDockOption.AUDIO_PAN,
+                        EditorDockOption.AUDIO_GATE,
+                        EditorDockOption.AUDIO_PITCH,
+                        EditorDockOption.AUDIO_ENVELOPE,
+                        EditorDockOption.AUDIO_BEAT_VIZ -> {
+                            val (label, icon) = dockMetaForContextualTool(option)
+                            StandardDockItem(
+                                tag = option.tag,
+                                label = label,
+                                icon = icon,
+                                tint = palette.accentSecondary,
+                                onClick = { onOptionClick(option) }
+                            )
+                        }
+                        else -> Unit
                     }
                 }
             }
         }
     }
+}
+
+fun dockMetaForContextualTool(option: EditorDockOption): Pair<String, ImageVector> = when (option) {
+    EditorDockOption.VIDEO_STABILIZE -> "Stabilize" to Icons.Default.VideoStable
+    EditorDockOption.VIDEO_MULTICAM -> "Multi-Cam" to Icons.Default.VideoCameraBack
+    EditorDockOption.VIDEO_LOOP -> "Loop" to Icons.Default.Loop
+    EditorDockOption.VIDEO_CHROMA_KEY -> "Chroma" to Icons.Default.AutoFixHigh
+    EditorDockOption.VIDEO_COMPARE -> "Compare" to Icons.Default.Compare
+    EditorDockOption.VIDEO_MARKERS -> "Markers" to Icons.Default.Bookmark
+    EditorDockOption.CLIP_FREEZE -> "Freeze" to Icons.Default.PauseCircle
+    EditorDockOption.CLIP_REVERSE -> "Reverse" to Icons.Default.FastRewind
+    EditorDockOption.VIDEO_NESTED_COMP -> "Nested" to Icons.Default.Layers
+    EditorDockOption.VIDEO_SCENE_DETECT -> "Scenes" to Icons.Default.ContentCut
+    EditorDockOption.AUDIO_EQ -> "EQ" to Icons.Default.Equalizer
+    EditorDockOption.AUDIO_DUCKING -> "Ducking" to Icons.Default.VolumeDown
+    EditorDockOption.AUDIO_REVERB -> "Reverb" to Icons.Default.SurroundSound
+    EditorDockOption.AUDIO_PAN -> "Pan" to Icons.Default.GraphicEq
+    EditorDockOption.AUDIO_GATE -> "Gate" to Icons.Default.HearingDisabled
+    EditorDockOption.AUDIO_PITCH -> "Pitch" to Icons.Default.MusicNote
+    EditorDockOption.AUDIO_ENVELOPE -> "Envelope" to Icons.Default.Timeline
+    EditorDockOption.AUDIO_BEAT_VIZ -> "Beat Viz" to Icons.Default.GraphicEq
+    else -> "Tool" to Icons.Default.Edit
 }
 
 @Composable

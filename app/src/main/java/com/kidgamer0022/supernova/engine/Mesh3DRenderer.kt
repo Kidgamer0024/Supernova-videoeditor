@@ -186,13 +186,17 @@ object Mesh3DRenderer {
         val fovRad = Math.toRadians(config.fovDegrees.coerceIn(15f, 125f).toDouble()).toFloat()
         val focal = 1f / tan(fovRad * 0.5f).coerceAtLeast(0.12f)
         val camDist = 3.2f + config.depthZ.coerceIn(-2.5f, 8.0f)
+        val lodResult = LodMeshDecimator.decimateForDistance(mesh, camDist, config.lodSystem)
+        val activeMesh = lodResult.mesh
         val scale = config.modelScale.coerceIn(0.05f, 8.0f)
         val sxAxis = config.scaleX.coerceIn(0.1f, 5.0f)
         val syAxis = config.scaleY.coerceIn(0.1f, 5.0f)
         val szAxis = config.scaleZ.coerceIn(0.1f, 5.0f)
         val pixelScale = viewportSize * 0.36f * focal
 
-        val la = Math.toRadians(config.lightAzimuthDeg.toDouble()).toFloat()
+        val envMap = config.envMap
+        val envAzimuthOffset = if (envMap?.enabled == true) envMap.rotationDeg else 0f
+        val la = Math.toRadians((config.lightAzimuthDeg + envAzimuthOffset).toDouble()).toFloat()
         val le = Math.toRadians(config.lightElevationDeg.toDouble()).toFloat()
         val lightDir = Vec3(
             x = cos(le) * sin(la),
@@ -200,18 +204,25 @@ object Mesh3DRenderer {
             z = cos(le) * cos(la)
         )
 
-        val transformed = ArrayList<Vec3>(mesh.vertices.size)
-        val projX = FloatArray(mesh.vertices.size)
-        val projY = FloatArray(mesh.vertices.size)
-        val projZ = FloatArray(mesh.vertices.size)
-        val modelU = FloatArray(mesh.vertices.size)
-        val modelV = FloatArray(mesh.vertices.size)
+        val dof = config.cameraDof
+        val dofBlurStrength = if (dof != null && dof.enabled) {
+            val distDiff = abs(camDist - dof.focalDistance.coerceIn(0.5f, 12f))
+            val apertureFactor = (4.0f / dof.apertureFStop.coerceIn(1.2f, 16f)).coerceIn(0.2f, 3.0f)
+            (distDiff * apertureFactor * dof.blurStrength.coerceIn(0f, 1f) * 0.35f).coerceIn(0f, 1f)
+        } else 0f
+
+        val transformed = ArrayList<Vec3>(activeMesh.vertices.size)
+        val projX = FloatArray(activeMesh.vertices.size)
+        val projY = FloatArray(activeMesh.vertices.size)
+        val projZ = FloatArray(activeMesh.vertices.size)
+        val modelU = FloatArray(activeMesh.vertices.size)
+        val modelV = FloatArray(activeMesh.vertices.size)
 
         // Compute normalized model bounds for clean tri-planar UV mapping on any 3D object
         var minMx = Float.MAX_VALUE; var maxMx = -Float.MAX_VALUE
         var minMy = Float.MAX_VALUE; var maxMy = -Float.MAX_VALUE
         var minMz = Float.MAX_VALUE; var maxMz = -Float.MAX_VALUE
-        for (v in mesh.vertices) {
+        for (v in activeMesh.vertices) {
             if (v.x < minMx) minMx = v.x; if (v.x > maxMx) maxMx = v.x
             if (v.y < minMy) minMy = v.y; if (v.y > maxMy) maxMy = v.y
             if (v.z < minMz) minMz = v.z; if (v.z > maxMz) maxMz = v.z
@@ -222,8 +233,8 @@ object Mesh3DRenderer {
         val locX = config.posX.coerceIn(-8.0f, 8.0f)
         val locY = -config.posY.coerceIn(-8.0f, 8.0f)
 
-        for (i in mesh.vertices.indices) {
-            val v = mesh.vertices[i]
+        for (i in activeMesh.vertices.indices) {
+            val v = activeMesh.vertices[i]
             modelU[i] = ((v.x - minMx) / spanX).coerceIn(0f, 1f)
             modelV[i] = ((v.y - minMy) / spanY).coerceIn(0f, 1f)
 
@@ -245,9 +256,9 @@ object Mesh3DRenderer {
             projZ[i] = zCam
         }
 
-        val tris = ArrayList<ProjectedTri>(mesh.faces.size)
-        for (faceIdx in mesh.faces.indices) {
-            val f = mesh.faces[faceIdx]
+        val tris = ArrayList<ProjectedTri>(activeMesh.faces.size)
+        for (faceIdx in activeMesh.faces.indices) {
+            val f = activeMesh.faces[faceIdx]
             if (f.i0 !in transformed.indices || f.i1 !in transformed.indices || f.i2 !in transformed.indices) continue
             val a = transformed[f.i0]
             val b = transformed[f.i1]
@@ -266,14 +277,14 @@ object Mesh3DRenderer {
             val spec = if (config.metallic > 0.05f) {
                 lambert.pow(8f) * config.metallic * 0.65f
             } else 0f
-            val shade = (0.30f + lambert * 0.68f + spec).coerceIn(0.22f, 1.32f) * f.tintFactor
+            val envBoost = if (envMap?.enabled == true) envMap.intensity.coerceIn(0f, 1.5f) * 0.22f else 0f
+            val shade = (0.30f + envBoost + lambert * 0.68f + spec).coerceIn(0.22f, 1.38f) * f.tintFactor
 
             val avgZ = (projZ[f.i0] + projZ[f.i1] + projZ[f.i2]) / 3f
 
-            // Tri-planar UV selection so side/top faces also stretch image cleanly instead of pinching
-            val ma = mesh.vertices[f.i0]
-            val mb = mesh.vertices[f.i1]
-            val mc = mesh.vertices[f.i2]
+            val ma = activeMesh.vertices[f.i0]
+            val mb = activeMesh.vertices[f.i1]
+            val mc = activeMesh.vertices[f.i2]
             val mux = mb.x - ma.x; val muy = mb.y - ma.y; val muz = mb.z - ma.z
             val mvx = mc.x - ma.x; val mvy = mc.y - ma.y; val mvz = mc.z - ma.z
             val mnx = abs(muy * mvz - muz * mvy)
@@ -314,7 +325,11 @@ object Mesh3DRenderer {
 
         tris.sortByDescending { it.avgZ }
 
-        val baseColor = Color(config.materialColorHex)
+        val rawBase = Color(config.materialColorHex)
+        val baseColor = if (envMap?.enabled == true) {
+            val tint = Color(envMap.preset.rimLightHex)
+            androidx.compose.ui.graphics.lerp(rawBase, tint, (envMap.intensity * 0.25f).coerceIn(0f, 0.4f))
+        } else rawBase
         val wireStrokeWidth = 1.1.dp.toPx()
         val androidTex = planeImageBitmap?.let { runCatching { it.asAndroidBitmap() }.getOrNull() }
         val texMix = config.textureMix.coerceIn(0f, 1f)
@@ -332,6 +347,20 @@ object Mesh3DRenderer {
             shaderPaint = null
         }
 
+        // Draw subtle soft bokeh DOF halo pass when object is out of focus
+        if (dofBlurStrength > 0.06f) {
+            val bokehR = viewportSize * 0.28f * (0.6f + dofBlurStrength * 0.5f)
+            drawCircle(
+                brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                    listOf(baseColor.copy(alpha = alpha * dofBlurStrength * 0.28f), Color.Transparent)
+                ),
+                radius = bokehR,
+                center = androidx.compose.ui.geometry.Offset.Zero
+            )
+        }
+
+        val effectiveAlpha = alpha * (1f - dofBlurStrength * 0.30f).coerceIn(0.45f, 1f)
+
         for (t in tris) {
             val path = Path().apply {
                 moveTo(t.x0, t.y0)
@@ -342,7 +371,7 @@ object Mesh3DRenderer {
 
             if (config.renderMode != RenderMode3D.WIREFRAME) {
                 val factor = if (config.renderMode == RenderMode3D.SHADED) t.shade else 0.94f
-                val baseAlpha = if (shaderPaint != null) (1f - texMix * 0.85f).coerceAtLeast(0.08f) * alpha else alpha
+                val baseAlpha = if (shaderPaint != null) (1f - texMix * 0.85f).coerceAtLeast(0.08f) * effectiveAlpha else effectiveAlpha
                 val shadedColor = Color(
                     red = min(1f, baseColor.red * factor),
                     green = min(1f, baseColor.green * factor),
@@ -370,7 +399,7 @@ object Mesh3DRenderer {
                                 android.graphics.Color.rgb(lightC, lightC, lightC),
                                 0
                             )
-                            shaderPaint.alpha = (texMix * alpha * 255f).roundToInt().coerceIn(0, 255)
+                            shaderPaint.alpha = (texMix * effectiveAlpha * 255f).roundToInt().coerceIn(0, 255)
                             drawIntoCanvas { canvas ->
                                 canvas.nativeCanvas.drawPath(path.asAndroidPath(), shaderPaint)
                             }
@@ -382,16 +411,43 @@ object Mesh3DRenderer {
             if (config.renderMode == RenderMode3D.WIREFRAME || config.showEdges) {
                 val hasCustomEdge = config.edgeColorHex != 0L
                 val edgeColor = when {
-                    config.renderMode == RenderMode3D.WIREFRAME && hasCustomEdge -> Color(config.edgeColorHex).copy(alpha = alpha)
-                    config.renderMode == RenderMode3D.WIREFRAME -> baseColor.copy(alpha = alpha)
-                    hasCustomEdge -> Color(config.edgeColorHex).copy(alpha = 0.72f * alpha)
-                    else -> Color.White.copy(alpha = 0.22f * alpha)
+                    config.renderMode == RenderMode3D.WIREFRAME && hasCustomEdge -> Color(config.edgeColorHex).copy(alpha = effectiveAlpha)
+                    config.renderMode == RenderMode3D.WIREFRAME -> baseColor.copy(alpha = effectiveAlpha)
+                    hasCustomEdge -> Color(config.edgeColorHex).copy(alpha = 0.72f * effectiveAlpha)
+                    else -> Color.White.copy(alpha = 0.22f * effectiveAlpha)
                 }
                 drawPath(
                     path = path,
                     color = edgeColor,
                     style = Stroke(width = wireStrokeWidth)
                 )
+            }
+        }
+
+        // Render attached 3D skeleton bones & joints overlay
+        if (config.skeleton.isNotEmpty()) {
+            val segments = Skeleton3DPresets.evaluateWorldSegments(config.skeleton)
+            val boneColor = Color(0xFFFFEA00L).copy(alpha = 0.92f)
+            val jointColor = Color(0xFF00E5FFL).copy(alpha = 0.95f)
+            fun projBone(v: Vec3): androidx.compose.ui.geometry.Offset {
+                val sx = v.x * scale
+                val sy = v.y * scale
+                val sz = v.z * scale
+                val y1 = sy * cosX - sz * sinX
+                val z1 = sy * sinX + sz * cosX
+                val x2 = sx * cosY + z1 * sinY
+                val z2 = -sx * sinY + z1 * cosY
+                val x3 = x2 * cosZ - y1 * sinZ
+                val y3 = x2 * sinZ + y1 * cosZ
+                val zCam = (camDist - z2).coerceAtLeast(0.35f)
+                return androidx.compose.ui.geometry.Offset(((x3 + locX) / zCam) * pixelScale, ((y3 + locY) / zCam) * pixelScale)
+            }
+            for (seg in segments) {
+                val p0 = projBone(seg.start)
+                val p1 = projBone(seg.end)
+                drawLine(color = boneColor, start = p0, end = p1, strokeWidth = 3.dp.toPx())
+                drawCircle(color = jointColor, radius = 4.5.dp.toPx(), center = p0)
+                drawCircle(color = jointColor, radius = 3.5.dp.toPx(), center = p1)
             }
         }
     }

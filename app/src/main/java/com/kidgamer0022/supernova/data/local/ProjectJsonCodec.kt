@@ -2,12 +2,20 @@ package com.kidgamer0022.supernova.data.local
 
 import com.kidgamer0022.supernova.model.AnimatableProperty
 import com.kidgamer0022.supernova.model.AspectRatio
+import com.kidgamer0022.supernova.model.AudioEnvelopePoint
+import com.kidgamer0022.supernova.model.AudioProcessingConfig
+import com.kidgamer0022.supernova.model.BeatVisualizerConfig
+import com.kidgamer0022.supernova.model.BeatVisualizerStyle
+import com.kidgamer0022.supernova.model.Bone3DNode
 import com.kidgamer0022.supernova.model.CameraConfig
+import com.kidgamer0022.supernova.model.CameraDof3DConfig
 import com.kidgamer0022.supernova.model.CameraMotionPreset
 import com.kidgamer0022.supernova.model.CameraTrackPoint
 import com.kidgamer0022.supernova.model.ChannelCurve
+import com.kidgamer0022.supernova.model.ChromaKeyConfig
 import com.kidgamer0022.supernova.model.ClipBlendMode
 import com.kidgamer0022.supernova.model.ClipItem
+import com.kidgamer0022.supernova.model.ClipMarker
 import com.kidgamer0022.supernova.model.ClipTransition
 import com.kidgamer0022.supernova.model.ClipType
 import com.kidgamer0022.supernova.model.ColorGradingSettings
@@ -17,6 +25,8 @@ import com.kidgamer0022.supernova.model.CurvePoint
 import com.kidgamer0022.supernova.model.EasingType
 import com.kidgamer0022.supernova.model.EffectKernel
 import com.kidgamer0022.supernova.model.EffectType
+import com.kidgamer0022.supernova.model.EnvironmentHdrPreset
+import com.kidgamer0022.supernova.model.EnvironmentMap3DConfig
 import com.kidgamer0022.supernova.model.ExportResolution
 import com.kidgamer0022.supernova.model.FrameRate
 import com.kidgamer0022.supernova.model.HslAdjustment
@@ -29,6 +39,7 @@ import com.kidgamer0022.supernova.model.LightEasingCurve
 import com.kidgamer0022.supernova.model.LightPresetStyle
 import com.kidgamer0022.supernova.model.LightTransitionAnim
 import com.kidgamer0022.supernova.model.LightType
+import com.kidgamer0022.supernova.model.LodSystem3DConfig
 import com.kidgamer0022.supernova.model.LutPreset
 import com.kidgamer0022.supernova.model.MaskConfig
 import com.kidgamer0022.supernova.model.MaskKeyframe
@@ -37,6 +48,9 @@ import com.kidgamer0022.supernova.model.MaskVertex
 import com.kidgamer0022.supernova.model.Model3DConfig
 import com.kidgamer0022.supernova.model.Model3DSource
 import com.kidgamer0022.supernova.model.MotionBlurConfig
+import com.kidgamer0022.supernova.model.MultiCamAngle
+import com.kidgamer0022.supernova.model.MultiCamConfig
+import com.kidgamer0022.supernova.model.NestedCompConfig
 import com.kidgamer0022.supernova.model.NullConfig
 import com.kidgamer0022.supernova.model.NullMarkerStyle
 import com.kidgamer0022.supernova.model.Primitive3DShape
@@ -46,6 +60,8 @@ import com.kidgamer0022.supernova.model.RenderMode3D
 import com.kidgamer0022.supernova.model.ShapeConfig
 import com.kidgamer0022.supernova.model.ShapeType
 import com.kidgamer0022.supernova.model.SpeedRampPoint
+import com.kidgamer0022.supernova.model.StabilizationConfig
+import com.kidgamer0022.supernova.model.StabilizationOffsetPoint
 import com.kidgamer0022.supernova.model.StickerConfig
 import com.kidgamer0022.supernova.model.StickerType
 import com.kidgamer0022.supernova.model.TextAnimationType
@@ -399,6 +415,49 @@ object ProjectJsonCodec {
                 put("lightElevationDeg", m3.lightElevationDeg.toDouble())
                 put("renderMode", m3.renderMode.name)
                 put("showEdges", m3.showEdges)
+                if (m3.skeleton.isNotEmpty()) {
+                    put("skeleton", JSONArray().apply {
+                        m3.skeleton.forEach { b ->
+                            put(JSONObject().apply {
+                                put("id", b.id)
+                                put("name", b.name)
+                                if (b.parentId != null) put("parentId", b.parentId)
+                                put("length", b.length.toDouble())
+                                put("rotX", b.rotX.toDouble())
+                                put("rotY", b.rotY.toDouble())
+                                put("rotZ", b.rotZ.toDouble())
+                            })
+                        }
+                    })
+                }
+                m3.envMap?.let { em ->
+                    put("envMap", JSONObject().apply {
+                        put("enabled", em.enabled)
+                        put("preset", em.preset.name)
+                        if (em.customImageUri != null) put("customImageUri", em.customImageUri)
+                        put("intensity", em.intensity.toDouble())
+                        put("rotationDeg", em.rotationDeg.toDouble())
+                        put("backgroundBlur", em.backgroundBlur.toDouble())
+                    })
+                }
+                m3.cameraDof?.let { dof ->
+                    put("cameraDof", JSONObject().apply {
+                        put("enabled", dof.enabled)
+                        put("focalDistance", dof.focalDistance.toDouble())
+                        put("apertureFStop", dof.apertureFStop.toDouble())
+                        put("blurStrength", dof.blurStrength.toDouble())
+                        if (dof.focusObjectId != null) put("focusObjectId", dof.focusObjectId)
+                    })
+                }
+                m3.lodSystem?.let { lod ->
+                    put("lodSystem", JSONObject().apply {
+                        put("enabled", lod.enabled)
+                        put("nearDistance", lod.nearDistance.toDouble())
+                        put("midDistance", lod.midDistance.toDouble())
+                        put("farDecimationRatio", lod.farDecimationRatio.toDouble())
+                        if (lod.forcedTier != null) put("forcedTier", lod.forcedTier)
+                    })
+                }
             })
         }
 
@@ -477,6 +536,117 @@ object ProjectJsonCodec {
             val bm = JSONArray()
             clip.beatMarkersMs.forEach { bm.put(it) }
             obj.put("beatMarkersMs", bm)
+        }
+
+        if (clip.markers.isNotEmpty()) {
+            val arr = JSONArray()
+            clip.markers.forEach { m ->
+                arr.put(JSONObject().apply {
+                    put("id", m.id)
+                    put("timeMs", m.timeMs)
+                    put("name", m.name)
+                    put("colorHex", m.colorHex)
+                })
+            }
+            obj.put("markers", arr)
+        }
+
+        clip.chromaKey?.let { ck ->
+            obj.put("chromaKey", JSONObject().apply {
+                put("enabled", ck.enabled)
+                put("keyColorHex", ck.keyColorHex)
+                put("similarity", ck.similarity.toDouble())
+                put("softness", ck.softness.toDouble())
+                put("spillSuppression", ck.spillSuppression.toDouble())
+            })
+        }
+
+        val ap = clip.audioProcessing
+        if (ap != AudioProcessingConfig()) {
+            obj.put("audioProcessing", JSONObject().apply {
+                put("eqLowDb", ap.eqLowDb.toDouble())
+                put("eqMidDb", ap.eqMidDb.toDouble())
+                put("eqHighDb", ap.eqHighDb.toDouble())
+                put("pan", ap.pan.toDouble())
+                put("pitchSemitones", ap.pitchSemitones.toDouble())
+                put("duckingEnabled", ap.duckingEnabled)
+                put("duckingReductionDb", ap.duckingReductionDb.toDouble())
+                put("isSpeechTrigger", ap.isSpeechTrigger)
+                put("reverbMix", ap.reverbMix.toDouble())
+                put("reverbRoomSize", ap.reverbRoomSize.toDouble())
+                put("echoDelayMs", ap.echoDelayMs)
+                put("echoFeedback", ap.echoFeedback.toDouble())
+                put("noiseGateThresholdDb", ap.noiseGateThresholdDb.toDouble())
+                put("noiseGateReduction", ap.noiseGateReduction.toDouble())
+                if (ap.volumeEnvelope.isNotEmpty()) {
+                    put("volumeEnvelope", JSONArray().apply {
+                        ap.volumeEnvelope.forEach { pt ->
+                            put(JSONObject().apply {
+                                put("t", pt.timeFraction.toDouble())
+                                put("g", pt.gain.toDouble())
+                            })
+                        }
+                    })
+                }
+            })
+        }
+
+        clip.beatVisualizerConfig?.let { bv ->
+            obj.put("beatVisualizerConfig", JSONObject().apply {
+                put("style", bv.style.name)
+                put("primaryColorHex", bv.primaryColorHex)
+                put("secondaryColorHex", bv.secondaryColorHex)
+                put("sensitivity", bv.sensitivity.toDouble())
+                put("barCount", bv.barCount)
+                put("glowIntensity", bv.glowIntensity.toDouble())
+                if (bv.sourceAudioClipId != null) put("sourceAudioClipId", bv.sourceAudioClipId)
+            })
+        }
+
+        clip.nestedCompConfig?.let { nc ->
+            obj.put("nestedCompConfig", JSONObject().apply {
+                put("sourceProjectId", nc.sourceProjectId)
+                put("sourceProjectTitle", nc.sourceProjectTitle)
+                put("startOffsetMs", nc.startOffsetMs)
+            })
+        }
+
+        clip.stabilizationConfig?.let { st ->
+            obj.put("stabilizationConfig", JSONObject().apply {
+                put("enabled", st.enabled)
+                put("strength", st.strength.toDouble())
+                put("cropZoom", st.cropZoom.toDouble())
+                put("horizonLock", st.horizonLock)
+                if (st.offsets.isNotEmpty()) {
+                    put("offsets", JSONArray().apply {
+                        st.offsets.take(240).forEach { o ->
+                            put(JSONObject().apply {
+                                put("t", o.timeMs)
+                                put("x", o.shiftX.toDouble())
+                                put("y", o.shiftY.toDouble())
+                            })
+                        }
+                    })
+                }
+            })
+        }
+
+        clip.multiCamConfig?.let { mc ->
+            obj.put("multiCamConfig", JSONObject().apply {
+                put("groupId", mc.groupId)
+                put("activeAngleIndex", mc.activeAngleIndex)
+                put("angles", JSONArray().apply {
+                    mc.angles.forEach { a ->
+                        put(JSONObject().apply {
+                            put("label", a.label)
+                            if (a.mediaUri != null) put("mediaUri", a.mediaUri)
+                            if (a.assetResId != null) put("assetResId", a.assetResId)
+                            put("colorHex", a.colorHex)
+                            put("syncOffsetMs", a.syncOffsetMs)
+                        })
+                    }
+                })
+            })
         }
 
         return obj
@@ -687,7 +857,54 @@ object ProjectJsonCodec {
                 lightAzimuthDeg = m3.optDouble("lightAzimuthDeg", 40.0).toFloat(),
                 lightElevationDeg = m3.optDouble("lightElevationDeg", 35.0).toFloat(),
                 renderMode = safeEnum(m3.optString("renderMode"), RenderMode3D.SHADED),
-                showEdges = m3.optBoolean("showEdges", true)
+                showEdges = m3.optBoolean("showEdges", true),
+                skeleton = buildList {
+                    val arr = m3.optJSONArray("skeleton")
+                    if (arr != null) {
+                        for (i in 0 until arr.length()) {
+                            val b = arr.optJSONObject(i) ?: continue
+                            add(
+                                Bone3DNode(
+                                    id = b.optString("id"),
+                                    name = b.optString("name", "Bone"),
+                                    parentId = b.optString("parentId").ifBlank { null },
+                                    length = b.optDouble("length", 0.45).toFloat(),
+                                    rotX = b.optDouble("rotX", 0.0).toFloat(),
+                                    rotY = b.optDouble("rotY", 0.0).toFloat(),
+                                    rotZ = b.optDouble("rotZ", 0.0).toFloat()
+                                )
+                            )
+                        }
+                    }
+                },
+                envMap = m3.optJSONObject("envMap")?.let { em ->
+                    EnvironmentMap3DConfig(
+                        enabled = em.optBoolean("enabled", false),
+                        preset = safeEnum(em.optString("preset"), EnvironmentHdrPreset.STUDIO_SOFTBOX),
+                        customImageUri = em.optString("customImageUri").ifBlank { null },
+                        intensity = em.optDouble("intensity", 0.7).toFloat(),
+                        rotationDeg = em.optDouble("rotationDeg", 0.0).toFloat(),
+                        backgroundBlur = em.optDouble("backgroundBlur", 0.35).toFloat()
+                    )
+                },
+                cameraDof = m3.optJSONObject("cameraDof")?.let { dof ->
+                    CameraDof3DConfig(
+                        enabled = dof.optBoolean("enabled", false),
+                        focalDistance = dof.optDouble("focalDistance", 3.2).toFloat(),
+                        apertureFStop = dof.optDouble("apertureFStop", 2.8).toFloat(),
+                        blurStrength = dof.optDouble("blurStrength", 0.6).toFloat(),
+                        focusObjectId = dof.optString("focusObjectId").ifBlank { null }
+                    )
+                },
+                lodSystem = m3.optJSONObject("lodSystem")?.let { lod ->
+                    LodSystem3DConfig(
+                        enabled = lod.optBoolean("enabled", false),
+                        nearDistance = lod.optDouble("nearDistance", 2.5).toFloat(),
+                        midDistance = lod.optDouble("midDistance", 5.0).toFloat(),
+                        farDecimationRatio = lod.optDouble("farDecimationRatio", 0.35).toFloat(),
+                        forcedTier = if (lod.has("forcedTier") && !lod.isNull("forcedTier")) lod.optInt("forcedTier") else null
+                    )
+                }
             )
         }
 
@@ -782,6 +999,137 @@ object ProjectJsonCodec {
             }
         }
 
+        val markers = buildList {
+            val mArr = obj.optJSONArray("markers")
+            if (mArr != null) {
+                for (i in 0 until mArr.length()) {
+                    val mObj = mArr.optJSONObject(i) ?: continue
+                    add(
+                        ClipMarker(
+                            id = mObj.optString("id"),
+                            timeMs = mObj.optLong("timeMs", 0L).coerceAtLeast(0L),
+                            name = mObj.optString("name", "Marker"),
+                            colorHex = mObj.optLong("colorHex", 0xFF00E5FFL)
+                        )
+                    )
+                }
+            }
+        }
+
+        val chromaKey = obj.optJSONObject("chromaKey")?.let { ck ->
+            ChromaKeyConfig(
+                enabled = ck.optBoolean("enabled", false),
+                keyColorHex = ck.optLong("keyColorHex", 0xFF00B140L),
+                similarity = ck.optDouble("similarity", 0.34).toFloat(),
+                softness = ck.optDouble("softness", 0.16).toFloat(),
+                spillSuppression = ck.optDouble("spillSuppression", 0.65).toFloat()
+            )
+        }
+
+        val audioProcessing = obj.optJSONObject("audioProcessing")?.let { ap ->
+            val env = buildList {
+                val eArr = ap.optJSONArray("volumeEnvelope")
+                if (eArr != null) {
+                    for (i in 0 until eArr.length()) {
+                        val pt = eArr.optJSONObject(i) ?: continue
+                        add(
+                            AudioEnvelopePoint(
+                                timeFraction = pt.optDouble("t", 0.0).toFloat().coerceIn(0f, 1f),
+                                gain = pt.optDouble("g", 1.0).toFloat().coerceIn(0f, 2f)
+                            )
+                        )
+                    }
+                }
+            }
+            AudioProcessingConfig(
+                eqLowDb = ap.optDouble("eqLowDb", 0.0).toFloat(),
+                eqMidDb = ap.optDouble("eqMidDb", 0.0).toFloat(),
+                eqHighDb = ap.optDouble("eqHighDb", 0.0).toFloat(),
+                pan = ap.optDouble("pan", 0.0).toFloat(),
+                pitchSemitones = ap.optDouble("pitchSemitones", 0.0).toFloat(),
+                duckingEnabled = ap.optBoolean("duckingEnabled", false),
+                duckingReductionDb = ap.optDouble("duckingReductionDb", -12.0).toFloat(),
+                isSpeechTrigger = ap.optBoolean("isSpeechTrigger", false),
+                reverbMix = ap.optDouble("reverbMix", 0.0).toFloat(),
+                reverbRoomSize = ap.optDouble("reverbRoomSize", 0.5).toFloat(),
+                echoDelayMs = ap.optLong("echoDelayMs", 0L),
+                echoFeedback = ap.optDouble("echoFeedback", 0.25).toFloat(),
+                noiseGateThresholdDb = ap.optDouble("noiseGateThresholdDb", -60.0).toFloat(),
+                noiseGateReduction = ap.optDouble("noiseGateReduction", 0.8).toFloat(),
+                volumeEnvelope = env
+            )
+        } ?: AudioProcessingConfig()
+
+        val beatVisualizerConfig = obj.optJSONObject("beatVisualizerConfig")?.let { bv ->
+            BeatVisualizerConfig(
+                style = safeEnum(bv.optString("style"), BeatVisualizerStyle.SPECTRUM_BARS),
+                primaryColorHex = bv.optLong("primaryColorHex", 0xFF00E5FFL),
+                secondaryColorHex = bv.optLong("secondaryColorHex", 0xFFFF2E93L),
+                sensitivity = bv.optDouble("sensitivity", 0.75).toFloat(),
+                barCount = bv.optInt("barCount", 28),
+                glowIntensity = bv.optDouble("glowIntensity", 0.65).toFloat(),
+                sourceAudioClipId = bv.optString("sourceAudioClipId").ifBlank { null }
+            )
+        }
+
+        val nestedCompConfig = obj.optJSONObject("nestedCompConfig")?.let { nc ->
+            NestedCompConfig(
+                sourceProjectId = nc.optString("sourceProjectId"),
+                sourceProjectTitle = nc.optString("sourceProjectTitle", "Nested Comp"),
+                startOffsetMs = nc.optLong("startOffsetMs", 0L)
+            )
+        }
+
+        val stabilizationConfig = obj.optJSONObject("stabilizationConfig")?.let { st ->
+            val offsets = buildList {
+                val oArr = st.optJSONArray("offsets")
+                if (oArr != null) {
+                    for (i in 0 until oArr.length()) {
+                        val o = oArr.optJSONObject(i) ?: continue
+                        add(
+                            StabilizationOffsetPoint(
+                                timeMs = o.optLong("t", 0L),
+                                shiftX = o.optDouble("x", 0.0).toFloat(),
+                                shiftY = o.optDouble("y", 0.0).toFloat()
+                            )
+                        )
+                    }
+                }
+            }
+            StabilizationConfig(
+                enabled = st.optBoolean("enabled", false),
+                strength = st.optDouble("strength", 0.7).toFloat(),
+                cropZoom = st.optDouble("cropZoom", 1.08).toFloat(),
+                horizonLock = st.optBoolean("horizonLock", false),
+                offsets = offsets
+            )
+        }
+
+        val multiCamConfig = obj.optJSONObject("multiCamConfig")?.let { mc ->
+            val angles = buildList {
+                val aArr = mc.optJSONArray("angles")
+                if (aArr != null) {
+                    for (i in 0 until aArr.length()) {
+                        val a = aArr.optJSONObject(i) ?: continue
+                        add(
+                            MultiCamAngle(
+                                label = a.optString("label", "Cam ${i + 1}"),
+                                mediaUri = a.optString("mediaUri").ifBlank { null },
+                                assetResId = if (a.has("assetResId")) a.optInt("assetResId") else null,
+                                colorHex = a.optLong("colorHex", 0xFF1F2A44L),
+                                syncOffsetMs = a.optLong("syncOffsetMs", 0L)
+                            )
+                        )
+                    }
+                }
+            }
+            MultiCamConfig(
+                groupId = mc.optString("groupId"),
+                activeAngleIndex = mc.optInt("activeAngleIndex", 0),
+                angles = angles
+            )
+        }
+
         return ClipItem(
             id = obj.optString("id"),
             trackId = obj.optString("trackId"),
@@ -820,6 +1168,13 @@ object ProjectJsonCodec {
             waveformSamples = waveform,
             cameraTrackPoints = trackPts,
             beatMarkersMs = beatMarkers.distinct().sorted(),
+            markers = markers.sortedBy { it.timeMs },
+            chromaKey = chromaKey,
+            audioProcessing = audioProcessing,
+            beatVisualizerConfig = beatVisualizerConfig,
+            nestedCompConfig = nestedCompConfig,
+            stabilizationConfig = stabilizationConfig,
+            multiCamConfig = multiCamConfig,
             zOrder = obj.optInt("zOrder", 0)
         )
     }

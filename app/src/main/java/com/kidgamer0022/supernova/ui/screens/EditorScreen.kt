@@ -1441,10 +1441,6 @@ fun EditorScreen(
                         item = item,
                         onComplete = { viewModel.setShowAddLayer(false) }
                     )
-                },
-                onOpenAiImage = {
-                    viewModel.setShowAddLayer(false)
-                    activeAiSuiteTab = AiSuiteTab.IMAGE
                 }
             )
         }

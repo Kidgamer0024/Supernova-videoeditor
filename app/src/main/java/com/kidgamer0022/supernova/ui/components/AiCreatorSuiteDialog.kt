@@ -62,7 +62,6 @@ import com.kidgamer0022.supernova.ui.theme.studioPalette
 import kotlinx.coroutines.launch
 
 enum class AiSuiteTab(val label: String) {
-    IMAGE("AI Image"),
     EFFECT("AI Effect"),
     RELIGHT("AI Relight"),
     ASSISTANT("AI Assistant"),
@@ -76,7 +75,7 @@ fun AiCreatorSuiteDialog(
     onAddImageClip: (AiGeneratedImageAsset, String) -> Unit,
     onApplyEffects: (String, List<VideoEffect>) -> Unit,
     onApplyKeyframes: (String, AnimatableProperty, List<Keyframe>) -> Unit,
-    initialTab: AiSuiteTab = AiSuiteTab.IMAGE,
+    initialTab: AiSuiteTab = AiSuiteTab.EFFECT,
     singleTabMode: Boolean = false,
     onDismiss: () -> Unit
 ) {
@@ -173,7 +172,6 @@ fun AiCreatorSuiteDialog(
                         label = {
                             Text(
                                 when (tab) {
-                                    AiSuiteTab.IMAGE -> "Describe image or storyboard frame"
                                     AiSuiteTab.EFFECT -> "Describe the visual effect style"
                                     AiSuiteTab.RELIGHT -> "Describe new scene lighting"
                                     AiSuiteTab.ASSISTANT -> "Ask how to improve this edit"
@@ -205,13 +203,6 @@ fun AiCreatorSuiteDialog(
                             statusMsg = null
                             scope.launch {
                                 when (tab) {
-                                    AiSuiteTab.IMAGE -> {
-                                        val res = AiStudioSuiteService.generateImageAsset(context, prompt)
-                                        res.onSuccess { asset ->
-                                            generatedImage = asset
-                                            statusMsg = "Image ready! Tap Add to Timeline below."
-                                        }.onFailure { errorMsg = it.localizedMessage ?: "Image generation failed." }
-                                    }
                                     AiSuiteTab.EFFECT -> {
                                         val res = AiStudioSuiteService.generateCustomEffectChain(prompt)
                                         res.onSuccess { chain ->
@@ -267,7 +258,7 @@ fun AiCreatorSuiteDialog(
                         if (busy) {
                             CircularProgressIndicator(color = palette.onAccentPrimary, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(if (tab == AiSuiteTab.IMAGE || tab == AiSuiteTab.RELIGHT) "Generating (30–60s)…" else "Thinking…", fontSize = 12.sp)
+                            Text(if (tab == AiSuiteTab.RELIGHT) "Generating (30–60s)…" else "Thinking…", fontSize = 12.sp)
                         } else {
                             Text("Generate with Gemini", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                         }
@@ -275,16 +266,16 @@ fun AiCreatorSuiteDialog(
 
                     // Result display
                     val img = generatedImage
-                    if (img != null && (tab == AiSuiteTab.IMAGE || tab == AiSuiteTab.RELIGHT)) {
+                    if (img != null && tab == AiSuiteTab.RELIGHT) {
                         AsyncImage(
                             model = img.file,
-                            contentDescription = "AI generated image preview",
+                            contentDescription = "AI relit scene preview",
                             contentScale = ContentScale.Fit,
                             modifier = Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(12.dp))
                         )
                         Button(
                             onClick = {
-                                onAddImageClip(img, if (tab == AiSuiteTab.RELIGHT) "AI Relit Scene" else "AI Image")
+                                onAddImageClip(img, "AI Relit Scene")
                                 onDismiss()
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = palette.accentPrimary, contentColor = palette.onAccentPrimary),

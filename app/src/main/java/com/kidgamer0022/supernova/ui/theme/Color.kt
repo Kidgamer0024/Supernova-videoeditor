@@ -364,6 +364,7 @@ fun themedTrackColor(trackType: TrackType, palette: StudioPalette): Color {
             TrackType.AUDIO -> Color(0xFF212121)
             TrackType.TEXT_STICKER -> Color(0xFF474747)
             TrackType.EFFECTS -> Color(0xFF323232)
+            TrackType.ELEMENT -> Color(0xFF2F3E46)
         }
     }
     val opaqueCard = palette.cardBg.copy(alpha = 1f)
@@ -373,6 +374,7 @@ fun themedTrackColor(trackType: TrackType, palette: StudioPalette): Color {
         TrackType.AUDIO -> palette.success
         TrackType.TEXT_STICKER -> palette.accentTertiary
         TrackType.EFFECTS -> blendColor(palette.accentSecondary, palette.accentPrimary, 0.45f)
+        TrackType.ELEMENT -> blendColor(palette.accentPrimary, palette.success, 0.4f)
     }
     return blendColor(opaqueCard, trackAccent, if (palette.isLight) 0.28f else 0.36f)
 }
@@ -388,6 +390,7 @@ fun themedTrackStrokeColor(trackType: TrackType, palette: StudioPalette): Color 
         TrackType.AUDIO -> palette.success
         TrackType.TEXT_STICKER -> palette.accentTertiary
         TrackType.EFFECTS -> palette.accentSecondary
+        TrackType.ELEMENT -> blendColor(palette.accentPrimary, palette.success, 0.55f)
     }
     return blendColor(base, accent, if (palette.isLight) 0.42f else 0.38f)
 }

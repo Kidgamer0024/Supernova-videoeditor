@@ -181,8 +181,9 @@ class HardwareRenderPipeline {
                 com.kidgamer0022.supernova.model.TrackType.MAIN_VIDEO -> 0
                 com.kidgamer0022.supernova.model.TrackType.OVERLAY -> 1
                 com.kidgamer0022.supernova.model.TrackType.TEXT_STICKER -> 2
-                com.kidgamer0022.supernova.model.TrackType.EFFECTS -> 3
-                com.kidgamer0022.supernova.model.TrackType.AUDIO -> 4
+                com.kidgamer0022.supernova.model.TrackType.ELEMENT -> 3
+                com.kidgamer0022.supernova.model.TrackType.EFFECTS -> 4
+                com.kidgamer0022.supernova.model.TrackType.AUDIO -> 5
             }
             track.clips.forEachIndexed { clipIdx, clip ->
                 candidateClips.add(

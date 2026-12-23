@@ -177,6 +177,9 @@ fun TimelineView(
     val scrollState = rememberScrollState()
     val verticalScrollState = rememberScrollState()
     var showLayersDialog by remember { mutableStateOf(false) }
+    var expandedEffectTrackIds by remember { mutableStateOf(setOf<String>()) }
+    var quickRenamingTrack by remember { mutableStateOf<Track?>(null) }
+    var quickRenameText by remember { mutableStateOf("") }
     LaunchedEffect(openLayersTrigger) {
         if (openLayersTrigger > 0) {
             showLayersDialog = true
@@ -508,7 +511,7 @@ fun TimelineView(
         ) {
             Column(
                 modifier = Modifier
-                    .width(if (onToggleTrackVisibility != null) 78.dp else 56.dp)
+                    .width(if (onToggleTrackVisibility != null) 96.dp else 74.dp)
                     .fillMaxHeight()
                     .background(if (showActionHeader) palette.surface else Color.Transparent)
                     .border(strokeWidth, palette.border)
@@ -535,13 +538,19 @@ fun TimelineView(
                         .weight(1f)
                         .verticalScroll(verticalScrollState)
                 ) {
-                    project.tracks.forEachIndexed { trackIdx, track ->
-                        val shortLabel = when (track.type) {
-                            TrackType.MAIN_VIDEO -> "Main"
-                            TrackType.OVERLAY -> "Ovly"
-                            TrackType.TEXT_STICKER -> "Text"
-                            TrackType.EFFECTS -> "FX"
-                            TrackType.AUDIO -> "Aud"
+                    project.tracks.forEach { track ->
+                        val trackDisplayName = track.name.ifBlank { track.type.label }
+                        val isEffectsExpanded = track.id in expandedEffectTrackIds
+                        val trackEffectsCount = track.clips.sumOf { it.effects.size }
+                        val fxPanelHeightDp = if (isEffectsExpanded) {
+                            (trackEffectsCount.coerceAtLeast(1) * 20 + 8).dp
+                        } else 0.dp
+                        val toggleExpand = {
+                            expandedEffectTrackIds = if (isEffectsExpanded) {
+                                expandedEffectTrackIds - track.id
+                            } else {
+                                expandedEffectTrackIds + track.id
+                            }
                         }
                         if (onToggleTrackVisibility != null) {
                             val trackIcon = when (track.type) {
@@ -549,113 +558,213 @@ fun TimelineView(
                                 TrackType.OVERLAY -> Icons.Default.Layers
                                 TrackType.TEXT_STICKER -> Icons.Default.Title
                                 TrackType.EFFECTS -> Icons.Default.AutoFixHigh
+                                TrackType.ELEMENT -> Icons.Default.AutoAwesome
                                 TrackType.AUDIO -> Icons.Default.MusicNote
                             }
-                            Surface(
-                                color = palette.surfaceVariant.copy(alpha = if (track.isVisible) 0.72f else 0.35f),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(52.dp)
-                                    .border(0.5.dp, palette.divider)
-                            ) {
-                                Row(
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Surface(
+                                    color = palette.surfaceVariant.copy(alpha = if (track.isVisible) 0.72f else 0.35f),
                                     modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(horizontal = 6.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                        .fillMaxWidth()
+                                        .height(52.dp)
+                                        .border(0.5.dp, palette.divider)
                                 ) {
-                                    val headerTrackTint = themedTrackColor(track.type, palette)
-                                    val headerIconFg = contrastForegroundFor(headerTrackTint)
-                                    Box(
+                                    Row(
                                         modifier = Modifier
-                                            .size(28.dp)
-                                            .clip(uiConfig.chipShape)
-                                            .background(headerTrackTint)
-                                            .then(
-                                                if (trackIdx > 0) {
-                                                    Modifier
-                                                        .clickable { onMoveTrackUp(track.id) }
-                                                        .testTag("timeline_track_move_up_${track.id}")
-                                                } else Modifier
-                                            ),
-                                        contentAlignment = Alignment.Center
+                                            .fillMaxSize()
+                                            .padding(horizontal = 4.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Icon(
-                                            imageVector = trackIcon,
-                                            contentDescription = track.name,
-                                            tint = if (track.isVisible) headerIconFg else headerIconFg.copy(alpha = 0.45f),
-                                            modifier = Modifier.size(15.dp)
-                                        )
+                                        val headerTrackTint = themedTrackColor(track.type, palette)
+                                        val headerIconFg = contrastForegroundFor(headerTrackTint)
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .clickable {
+                                                    quickRenamingTrack = track
+                                                    quickRenameText = trackDisplayName
+                                                }
+                                                .padding(horizontal = 2.dp)
+                                                .testTag("timeline_track_name_${track.id}"),
+                                            horizontalAlignment = Alignment.Start,
+                                            verticalArrangement = Arrangement.Center
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(20.dp)
+                                                    .clip(uiConfig.chipShape)
+                                                    .background(headerTrackTint),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = trackIcon,
+                                                    contentDescription = trackDisplayName,
+                                                    tint = if (track.isVisible) headerIconFg else headerIconFg.copy(alpha = 0.45f),
+                                                    modifier = Modifier.size(12.dp)
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.height(1.dp))
+                                            Text(
+                                                text = trackDisplayName,
+                                                color = if (track.isVisible) palette.textPrimary else palette.textMuted.copy(alpha = 0.55f),
+                                                fontSize = 8.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center
+                                        ) {
+                                            IconButton(
+                                                onClick = { onToggleTrackVisibility(track.id) },
+                                                modifier = Modifier
+                                                    .size(24.dp)
+                                                    .testTag("timeline_track_visibility_${track.id}")
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (track.isVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                                    contentDescription = if (track.isVisible) "Hide $trackDisplayName" else "Show $trackDisplayName",
+                                                    tint = if (track.isVisible) palette.textSecondary else palette.textMuted.copy(alpha = 0.45f),
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = toggleExpand,
+                                                modifier = Modifier
+                                                    .size(24.dp)
+                                                    .testTag("timeline_track_expand_fx_${track.id}")
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (isEffectsExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                                    contentDescription = if (isEffectsExpanded) "Hide effects for $trackDisplayName" else "Show effects for $trackDisplayName",
+                                                    tint = if (isEffectsExpanded || trackEffectsCount > 0) palette.accentPrimary else palette.textMuted,
+                                                    modifier = Modifier.size(15.dp)
+                                                )
+                                            }
+                                        }
                                     }
-                                    IconButton(
-                                        onClick = { onToggleTrackVisibility(track.id) },
+                                }
+                                if (isEffectsExpanded) {
+                                    Surface(
+                                        color = palette.surfaceVariant.copy(alpha = 0.5f),
                                         modifier = Modifier
-                                            .size(30.dp)
-                                            .testTag("timeline_track_visibility_${track.id}")
+                                            .fillMaxWidth()
+                                            .height(fxPanelHeightDp)
+                                            .border(0.5.dp, palette.divider)
                                     ) {
-                                        Icon(
-                                            imageVector = if (track.isVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                                            contentDescription = if (track.isVisible) "Hide ${track.name}" else "Show ${track.name}",
-                                            tint = if (track.isVisible) palette.textSecondary else palette.textMuted.copy(alpha = 0.45f),
-                                            modifier = Modifier.size(15.dp)
-                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(horizontal = 4.dp),
+                                            contentAlignment = Alignment.CenterStart
+                                        ) {
+                                            Text(
+                                                text = if (trackEffectsCount > 0) "FX ($trackEffectsCount)" else "FX",
+                                                color = palette.accentSecondary,
+                                                fontSize = 8.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
                                 }
                             }
                         } else {
-                            Surface(
-                                color = themedTrackColor(track.type, palette).copy(alpha = 0.34f),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(52.dp)
-                                    .border(0.5.dp, palette.divider)
-                                    .then(
-                                        if (trackIdx > 0) {
-                                            Modifier
-                                                .clickable { onMoveTrackUp(track.id) }
-                                                .testTag("timeline_track_move_up_${track.id}")
-                                        } else Modifier
-                                    )
-                            ) {
-                                Column(
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Surface(
+                                    color = themedTrackColor(track.type, palette).copy(alpha = 0.34f),
                                     modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(horizontal = 4.dp, vertical = 4.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center
+                                        .fillMaxWidth()
+                                        .height(52.dp)
+                                        .border(0.5.dp, palette.divider)
                                 ) {
-                                    Text(
-                                        text = shortLabel,
-                                        color = palette.textPrimary,
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    if (trackIdx > 0) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(horizontal = 3.dp, vertical = 2.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
+                                    ) {
+                                        Text(
+                                            text = trackDisplayName,
+                                            color = palette.textPrimary,
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .clickable {
+                                                    quickRenamingTrack = track
+                                                    quickRenameText = trackDisplayName
+                                                }
+                                                .padding(horizontal = 2.dp, vertical = 1.dp)
+                                                .testTag("timeline_track_name_${track.id}")
+                                        )
+                                        Spacer(modifier = Modifier.height(2.dp))
                                         Surface(
-                                            color = palette.surfaceVariant.copy(alpha = 0.9f),
+                                            color = if (isEffectsExpanded) palette.accentPrimary.copy(alpha = 0.22f) else palette.surfaceVariant.copy(alpha = 0.9f),
                                             shape = RoundedCornerShape(4.dp),
-                                            border = BorderStroke(0.5.dp, palette.accentPrimary.copy(alpha = 0.45f))
+                                            border = BorderStroke(
+                                                0.5.dp,
+                                                if (isEffectsExpanded || trackEffectsCount > 0) palette.accentPrimary.copy(alpha = 0.65f) else palette.border
+                                            ),
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .clickable { toggleExpand() }
+                                                .testTag("timeline_track_expand_fx_${track.id}")
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Default.KeyboardArrowUp,
-                                                contentDescription = "Move ${track.name} Layer Up",
-                                                tint = palette.accentPrimary,
-                                                modifier = Modifier
-                                                    .padding(horizontal = 6.dp, vertical = 1.dp)
-                                                    .size(13.dp)
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                if (trackEffectsCount > 0) {
+                                                    Text(
+                                                        text = "$trackEffectsCount",
+                                                        color = palette.accentPrimary,
+                                                        fontSize = 7.sp,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                                Icon(
+                                                    imageVector = if (isEffectsExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                                    contentDescription = if (isEffectsExpanded) "Hide effects for $trackDisplayName" else "Show effects for $trackDisplayName",
+                                                    tint = palette.accentPrimary,
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                if (isEffectsExpanded) {
+                                    Surface(
+                                        color = palette.surfaceVariant.copy(alpha = 0.5f),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(fxPanelHeightDp)
+                                            .border(0.5.dp, palette.divider)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(horizontal = 4.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = if (trackEffectsCount > 0) "FX ($trackEffectsCount)" else "FX",
+                                                color = palette.accentSecondary,
+                                                fontSize = 8.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
-                                    } else {
-                                        Text(
-                                            text = "TOP",
-                                            color = palette.textMuted.copy(alpha = 0.65f),
-                                            fontSize = 7.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
                                     }
                                 }
                             }
@@ -758,6 +867,93 @@ fun TimelineView(
                                 onMoveClipTiming = onMoveClipTiming,
                                 onMoveEffectWindow = onMoveEffectWindow
                             )
+                            if (track.id in expandedEffectTrackIds) {
+                                val trackEffects = remember(track.clips) {
+                                    track.clips.flatMap { clip -> clip.effects.map { fx -> clip to fx } }
+                                }
+                                val fxPanelHeightDp = (trackEffects.size.coerceAtLeast(1) * 20 + 8).dp
+                                Surface(
+                                    color = palette.surfaceVariant.copy(alpha = 0.42f),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(fxPanelHeightDp)
+                                        .border(0.5.dp, palette.divider)
+                                        .testTag("timeline_track_effects_panel_${track.id}")
+                                ) {
+                                    if (trackEffects.isEmpty()) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(horizontal = 10.dp),
+                                            contentAlignment = Alignment.CenterStart
+                                        ) {
+                                            Text(
+                                                text = "No effects applied on this layer",
+                                                color = palette.textMuted,
+                                                fontSize = 9.sp,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    } else {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(vertical = 4.dp)
+                                        ) {
+                                            trackEffects.forEachIndexed { fxRowIdx, (clip, fx) ->
+                                                val absStartMs = (clip.startTimeMs + fx.startOffsetMs).coerceAtLeast(0L)
+                                                val fxDurMs = (fx.durationMs ?: (clip.durationMs - fx.startOffsetMs)).coerceAtLeast(300L)
+                                                val startXDp = (absStartMs / 1000f * pxPerSecond).dp
+                                                val widthDp = (fxDurMs / 1000f * pxPerSecond).coerceAtLeast(52f).dp
+                                                val topYDp = (fxRowIdx * 20).dp
+                                                val fxName = fx.customName?.takeIf { it.isNotBlank() } ?: fx.effectiveName
+                                                Surface(
+                                                    color = Color(fx.colorHex).copy(alpha = if (fx.isEnabled) 0.88f else 0.38f),
+                                                    shape = RoundedCornerShape(4.dp),
+                                                    border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.55f)),
+                                                    modifier = Modifier
+                                                        .offset(x = startXDp, y = topYDp)
+                                                        .width(widthDp)
+                                                        .height(17.dp)
+                                                        .clip(RoundedCornerShape(4.dp))
+                                                        .clickable { onSelectClip(clip.id) }
+                                                        .testTag("timeline_expanded_fx_${fx.id}")
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxSize()
+                                                            .padding(horizontal = 5.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.AutoFixHigh,
+                                                            contentDescription = null,
+                                                            tint = Color.White,
+                                                            modifier = Modifier.size(9.dp)
+                                                        )
+                                                        Text(
+                                                            text = fxName,
+                                                            color = Color.White,
+                                                            fontSize = 8.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f, fill = false)
+                                                        )
+                                                        Text(
+                                                            text = String.format(java.util.Locale.US, "%.1fs", fxDurMs / 1000f),
+                                                            color = Color.White.copy(alpha = 0.88f),
+                                                            fontSize = 7.sp,
+                                                            maxLines = 1
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             Spacer(modifier = Modifier.height(2.dp))
                         }
                     }
@@ -788,6 +984,45 @@ fun TimelineView(
                 )
             }
         }
+    }
+
+    val trackToQuickRename = quickRenamingTrack
+    if (trackToQuickRename != null) {
+        AlertDialog(
+            onDismissRequest = { quickRenamingTrack = null },
+            containerColor = palette.surface,
+            titleContentColor = palette.textPrimary,
+            textContentColor = palette.textPrimary,
+            title = { Text("Rename Layer") },
+            text = {
+                OutlinedTextField(
+                    value = quickRenameText,
+                    onValueChange = { quickRenameText = it.take(40) },
+                    singleLine = true,
+                    label = { Text("Layer Name") },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("quick_rename_track_input")
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onRenameTrack(trackToQuickRename.id, quickRenameText.trim())
+                        quickRenamingTrack = null
+                    },
+                    enabled = quickRenameText.isNotBlank(),
+                    modifier = Modifier.testTag("confirm_quick_rename_track_button")
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { quickRenamingTrack = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     if (showLayersDialog) {
@@ -2337,6 +2572,9 @@ private fun LayersOrderDialog(
     if (trackToRename != null) {
         AlertDialog(
             onDismissRequest = { renamingTrack = null },
+            containerColor = palette.surface,
+            titleContentColor = palette.textPrimary,
+            textContentColor = palette.textPrimary,
             title = { Text("Rename Layer") },
             text = {
                 OutlinedTextField(
@@ -2352,7 +2590,7 @@ private fun LayersOrderDialog(
             confirmButton = {
                 Button(
                     onClick = {
-                        onRenameTrack(trackToRename.id, renameText)
+                        onRenameTrack(trackToRename.id, renameText.trim())
                         renamingTrack = null
                     },
                     enabled = renameText.isNotBlank(),

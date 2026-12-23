@@ -134,11 +134,16 @@ fun AnimatedBackgroundsMenu(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(10.dp)
-            .testTag("animated_backgrounds_menu"),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .testTag("animated_backgrounds_menu")
     ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
         // Live Animated Preview Stage
         Surface(
             shape = RoundedCornerShape(14.dp),
@@ -348,32 +353,42 @@ fun AnimatedBackgroundsMenu(
             }
         }
 
-        Button(
-            onClick = {
-                onAddAnimatedBgClip(
-                    ClipItem(
-                        title = selectedPreset.title,
-                        type = ClipType.COLOR_BG,
-                        colorHex = baseBgHex,
-                        startTimeMs = currentTimeMs.coerceAtLeast(0L),
-                        durationMs = (durationSec * 1000L).toLong().coerceIn(1000L, 60_000L),
-                        effects = listOf(activeEffect)
-                    )
-                )
-            },
-            colors = ButtonDefaults.buttonColors(
-                containerColor = palette.accentPrimary,
-                contentColor = palette.onAccentPrimary
-            ),
-            shape = RoundedCornerShape(12.dp),
-            contentPadding = PaddingValues(vertical = 12.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("confirm_animated_bg_button")
+        }
+
+        androidx.compose.material3.HorizontalDivider(color = palette.divider, thickness = 1.dp)
+        Surface(
+            color = palette.surface,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("Add Animated Background", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Button(
+                onClick = {
+                    onAddAnimatedBgClip(
+                        ClipItem(
+                            title = selectedPreset.title,
+                            type = ClipType.COLOR_BG,
+                            colorHex = baseBgHex,
+                            startTimeMs = currentTimeMs.coerceAtLeast(0L),
+                            durationMs = (durationSec * 1000L).toLong().coerceIn(1000L, 60_000L),
+                            effects = listOf(activeEffect)
+                        )
+                    )
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = palette.accentPrimary,
+                    contentColor = palette.onAccentPrimary
+                ),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(vertical = 12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                    .height(48.dp)
+                    .testTag("confirm_animated_bg_button")
+            ) {
+                Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Add Animated Background", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
         }
     }
 }

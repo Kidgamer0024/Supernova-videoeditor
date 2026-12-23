@@ -133,6 +133,7 @@ fun TrackType.renderWeight(): Int = when (this) {
     TrackType.MAIN_VIDEO -> 0
     TrackType.OVERLAY -> 1
     TrackType.TEXT_STICKER -> 2
-    TrackType.EFFECTS -> 3
-    TrackType.AUDIO -> 4
+    TrackType.ELEMENT -> 3
+    TrackType.EFFECTS -> 4
+    TrackType.AUDIO -> 5
 }

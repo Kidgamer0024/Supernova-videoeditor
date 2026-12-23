@@ -623,51 +623,69 @@ fun DrawingCanvasStudio(
     }
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        modifier = Modifier.fillMaxSize()
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(Icons.Default.Brush, contentDescription = null, tint = palette.accentPrimary, modifier = Modifier.size(16.dp))
-                Text("Drawing Canvas", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Default.Brush, contentDescription = null, tint = palette.accentPrimary, modifier = Modifier.size(16.dp))
+                    Text("Drawing Canvas", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
+                Text("${strokes.size} strokes", color = palette.textMuted, fontSize = 10.sp)
             }
-            Text("${strokes.size} strokes", color = palette.textMuted, fontSize = 10.sp)
+
+            DrawBoard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(210.dp)
+            )
+
+            DrawControlsStrip(compact = true)
         }
 
-        DrawBoard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(210.dp)
-        )
-
-        DrawControlsStrip(compact = true)
-
-        if (!exportError.isNullOrBlank()) {
-            Text(exportError!!, color = palette.danger, fontSize = 11.sp)
-        }
-
-        Button(
-            onClick = { exportAndAddDrawing() },
-            colors = ButtonDefaults.buttonColors(
-                containerColor = palette.accentPrimary,
-                contentColor = palette.onAccentPrimary
-            ),
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .testTag("confirm_inline_draw_button")
+        androidx.compose.material3.HorizontalDivider(color = palette.divider, thickness = 1.dp)
+        Surface(
+            color = palette.surface,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("Add Drawing Layer", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (!exportError.isNullOrBlank()) {
+                    Text(exportError!!, color = palette.danger, fontSize = 11.sp)
+                }
+
+                Button(
+                    onClick = { exportAndAddDrawing() },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.accentPrimary,
+                        contentColor = palette.onAccentPrimary
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("confirm_inline_draw_button")
+                ) {
+                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Add Drawing Layer", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
+            }
         }
     }
 

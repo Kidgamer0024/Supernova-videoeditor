@@ -478,11 +478,12 @@ class ProjectRepository(
             com.kidgamer0022.supernova.model.ClipType.SHAPE,
             com.kidgamer0022.supernova.model.ClipType.STICKER,
             com.kidgamer0022.supernova.model.ClipType.MODEL_3D -> TrackType.TEXT_STICKER
-            com.kidgamer0022.supernova.model.ClipType.ADJUSTMENT,
+            com.kidgamer0022.supernova.model.ClipType.ADJUSTMENT -> TrackType.EFFECTS
             com.kidgamer0022.supernova.model.ClipType.NULL_OBJECT,
             com.kidgamer0022.supernova.model.ClipType.CAMERA,
             com.kidgamer0022.supernova.model.ClipType.LIGHT,
-            com.kidgamer0022.supernova.model.ClipType.BEAT_VISUALIZER -> TrackType.EFFECTS
+            com.kidgamer0022.supernova.model.ClipType.COLOR_BG,
+            com.kidgamer0022.supernova.model.ClipType.BEAT_VISUALIZER -> TrackType.ELEMENT
             com.kidgamer0022.supernova.model.ClipType.NESTED_COMP -> {
                 if (mainHasOverlap) TrackType.OVERLAY else TrackType.MAIN_VIDEO
             }
@@ -497,7 +498,11 @@ class ProjectRepository(
         val resolvedTrackType = targetTrack?.type ?: desiredType
         val allExistingClips = cur.tracks.flatMap { it.clips }
         val hasCustomZOrder = allExistingClips.any { it.zOrder != 0 }
-        val resolvedZOrder = if (clip.zOrder != 0 || !hasCustomZOrder) {
+        val resolvedZOrder = if (clip.zOrder != 0) {
+            clip.zOrder
+        } else if (clip.type == com.kidgamer0022.supernova.model.ClipType.COLOR_BG) {
+            minOf(-1, (allExistingClips.minOfOrNull { it.zOrder } ?: 0) - 1)
+        } else if (!hasCustomZOrder) {
             clip.zOrder
         } else if (resolvedTrackType == TrackType.MAIN_VIDEO) {
             minOf(0, allExistingClips.minOfOrNull { it.zOrder } ?: 0)

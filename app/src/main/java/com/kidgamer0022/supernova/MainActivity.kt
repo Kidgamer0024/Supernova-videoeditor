@@ -25,6 +25,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.kidgamer0022.supernova.data.DeviceMediaScanner
 import com.kidgamer0022.supernova.data.EffectCatalog
 import com.kidgamer0022.supernova.data.ProjectRepository
 import com.kidgamer0022.supernova.data.Studio3DObjectStore
@@ -49,11 +50,13 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.withTimeoutOrNull
 
 enum class AppScreen {
     LANDING,
@@ -120,13 +123,23 @@ fun MotionCutAppRoot(
     val currentUser by (resolvedAuth?.authStateFlow() ?: flowOf(null))
         .collectAsStateWithLifecycle(initialValue = resolvedAuth?.currentUser)
 
+    val preloadProgress by DeviceMediaScanner.preloadProgress.collectAsStateWithLifecycle()
+    val preloadStatus by DeviceMediaScanner.preloadStatus.collectAsStateWithLifecycle()
     var showLoadingScreen by remember { mutableStateOf(initialLoadingDurationMs > 0L) }
     var hasChosenUiMode by rememberSaveable { mutableStateOf(OnboardingPrefs.hasChosenUiMode(context)) }
     var manualSignInRequested by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(initialLoadingDurationMs) {
         if (initialLoadingDurationMs > 0L) {
-            delay(initialLoadingDurationMs)
+            val minDisplayMs = initialLoadingDurationMs.coerceAtMost(650L)
+            val floorJob = async { delay(minDisplayMs) }
+            val preloadJob = async {
+                withTimeoutOrNull(25_000L) {
+                    DeviceMediaScanner.preloadAllMediaAndAudio(context.applicationContext)
+                }
+            }
+            preloadJob.await()
+            floorJob.await()
             showLoadingScreen = false
         }
     }
@@ -164,6 +177,8 @@ fun MotionCutAppRoot(
             RootEntryStage.LOADING -> {
                 NovaCutLoadingScreen(
                     durationMs = initialLoadingDurationMs,
+                    progressOverride = preloadProgress,
+                    statusOverride = preloadStatus,
                     modifier = Modifier.fillMaxSize()
                 )
             }

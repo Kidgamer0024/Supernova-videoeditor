@@ -6,6 +6,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -75,11 +76,21 @@ private val LOADING_STATUS_LINES = listOf(
 @Composable
 fun NovaCutLoadingScreen(
     durationMs: Long = 1800L,
+    progressOverride: Float? = null,
+    statusOverride: String? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = studioPalette()
-    val progress = remember { Animatable(0f) }
+    val timedProgress = remember { Animatable(0f) }
     var statusIndex by remember { mutableIntStateOf(0) }
+
+    val animatedOverrideProgress by animateFloatAsState(
+        targetValue = (progressOverride ?: 0f).coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "PreloadProgressFill"
+    )
+    val displayedProgress = if (progressOverride != null) animatedOverrideProgress else timedProgress.value
+    val displayedStatus = statusOverride?.takeIf { it.isNotBlank() } ?: LOADING_STATUS_LINES[statusIndex]
 
     val infiniteTransition = rememberInfiniteTransition(label = "NovaCutLoadingPulse")
     val pulseScale by infiniteTransition.animateFloat(
@@ -101,19 +112,23 @@ fun NovaCutLoadingScreen(
         label = "OrbitAngle"
     )
 
-    LaunchedEffect(durationMs) {
-        val safeDuration = durationMs.coerceAtLeast(300L).toInt()
-        progress.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(durationMillis = safeDuration, easing = FastOutSlowInEasing)
-        )
+    LaunchedEffect(durationMs, progressOverride == null) {
+        if (progressOverride == null) {
+            val safeDuration = durationMs.coerceAtLeast(300L).toInt()
+            timedProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = safeDuration, easing = FastOutSlowInEasing)
+            )
+        }
     }
 
-    LaunchedEffect(durationMs) {
-        val stepDelay = (durationMs / LOADING_STATUS_LINES.size).coerceAtLeast(250L)
-        for (idx in 1 until LOADING_STATUS_LINES.size) {
-            delay(stepDelay)
-            statusIndex = idx
+    LaunchedEffect(durationMs, statusOverride == null) {
+        if (statusOverride == null) {
+            val stepDelay = (durationMs / LOADING_STATUS_LINES.size).coerceAtLeast(250L)
+            for (idx in 1 until LOADING_STATUS_LINES.size) {
+                delay(stepDelay)
+                statusIndex = idx
+            }
         }
     }
 
@@ -255,7 +270,7 @@ fun NovaCutLoadingScreen(
             Spacer(modifier = Modifier.height(8.dp))
 
             AnimatedContent(
-                targetState = LOADING_STATUS_LINES[statusIndex],
+                targetState = displayedStatus,
                 transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(180)) },
                 label = "LoadingStatusText"
             ) { statusText ->
@@ -280,7 +295,7 @@ fun NovaCutLoadingScreen(
                     .border(0.5.dp, palette.border, RoundedCornerShape(3.dp))
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
-                    val fillW = (size.width * progress.value.coerceIn(0.05f, 1f))
+                    val fillW = (size.width * displayedProgress.coerceIn(0.05f, 1f))
                     drawRoundRect(
                         brush = Brush.horizontalGradient(
                             colors = listOf(palette.accentPrimary, palette.accentSecondary)
@@ -294,7 +309,7 @@ fun NovaCutLoadingScreen(
             Spacer(modifier = Modifier.height(10.dp))
 
             Text(
-                text = "${(progress.value * 100).toInt().coerceIn(0, 100)}%",
+                text = "${(displayedProgress * 100).toInt().coerceIn(0, 100)}%",
                 style = MaterialTheme.typography.labelSmall,
                 color = palette.textMuted,
                 fontWeight = FontWeight.SemiBold

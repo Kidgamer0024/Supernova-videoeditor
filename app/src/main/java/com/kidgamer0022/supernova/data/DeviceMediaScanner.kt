@@ -19,8 +19,15 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.kidgamer0022.supernova.R
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileInputStream
+import java.security.MessageDigest
 import java.util.Locale
 import kotlin.math.abs
 
@@ -78,58 +85,177 @@ object DeviceMediaScanner {
         0xFFFF7043
     )
 
-    suspend fun loadDeviceAndStudioMedia(context: Context): List<DeviceMediaItem> =
+    private val preloadMutex = Mutex()
+    private val _cachedMedia = MutableStateFlow<List<DeviceMediaItem>>(emptyList())
+    val cachedMedia: StateFlow<List<DeviceMediaItem>> = _cachedMedia.asStateFlow()
+
+    private val _cachedAudio = MutableStateFlow<List<DeviceAudioItem>>(emptyList())
+    val cachedAudio: StateFlow<List<DeviceAudioItem>> = _cachedAudio.asStateFlow()
+
+    private val _isMediaLibraryPreloaded = MutableStateFlow(false)
+    val isMediaLibraryPreloaded: StateFlow<Boolean> = _isMediaLibraryPreloaded.asStateFlow()
+
+    private val _preloadProgress = MutableStateFlow(0f)
+    val preloadProgress: StateFlow<Float> = _preloadProgress.asStateFlow()
+
+    private val _preloadStatus = MutableStateFlow("Preparing Supernova Studio...")
+    val preloadStatus: StateFlow<String> = _preloadStatus.asStateFlow()
+
+    suspend fun preloadAllMediaAndAudio(
+        context: Context,
+        forceRefresh: Boolean = false
+    ) = withContext(Dispatchers.IO) {
+        val appCtx = context.applicationContext ?: context
+        preloadMutex.withLock {
+            if (_isMediaLibraryPreloaded.value && !forceRefresh) {
+                _preloadProgress.value = 1f
+                _preloadStatus.value = "Ready to launch Supernova Studio"
+                return@withLock
+            }
+            if (!forceRefresh) {
+                _preloadProgress.value = 0.08f
+                _preloadStatus.value = "Loading imported & device media..."
+            }
+            val media = loadDeviceAndStudioMedia(appCtx) { frac, status ->
+                if (!forceRefresh) {
+                    _preloadProgress.value = (0.08f + frac * 0.48f).coerceIn(0f, 0.56f)
+                    _preloadStatus.value = status
+                }
+            }
+            val audio = loadDeviceAndStudioAudio(appCtx) { frac, status ->
+                if (!forceRefresh) {
+                    _preloadProgress.value = (0.56f + frac * 0.40f).coerceIn(0.56f, 0.96f)
+                    _preloadStatus.value = status
+                }
+            }
+            _cachedMedia.value = media
+            _cachedAudio.value = audio
+            _isMediaLibraryPreloaded.value = true
+            if (!forceRefresh) {
+                _preloadProgress.value = 1f
+                _preloadStatus.value = "Ready — ${media.size} media & ${audio.size} audio loaded"
+            }
+        }
+    }
+
+    suspend fun loadDeviceAndStudioMedia(
+        context: Context,
+        onProgress: ((Float, String) -> Unit)? = null
+    ): List<DeviceMediaItem> =
         withContext(Dispatchers.IO) {
             val items = mutableListOf<DeviceMediaItem>()
             val seenUris = mutableSetOf<String>()
+            val seenSignatures = mutableSetOf<String>()
+            val importedSizes = mutableSetOf<Long>()
+            val importedFingerprints = mutableSetOf<String>()
+
+            fun tryAddMedia(
+                item: DeviceMediaItem,
+                rawNameForSig: String,
+                sizeBytes: Long,
+                isImportedOrExported: Boolean,
+                isPersistedImport: Boolean
+            ): Boolean {
+                val uriStr = item.uriString ?: item.id
+                val canonicalKey = canonicalUriKey(uriStr)
+                if (canonicalKey in seenUris) return false
+
+                val kind = if (item.isVideo) "video" else "image"
+                val sig = signatureKey(kind, rawNameForSig, sizeBytes, isImportedOrExported)
+                if (sig != null && sig in seenSignatures) return false
+
+                var fingerprint: String? = null
+                val shouldCheckFingerprint = sizeBytes > 0L && (isPersistedImport || sizeBytes in importedSizes)
+                if (shouldCheckFingerprint) {
+                    fingerprint = computeFastContentFingerprint(context, Uri.parse(uriStr), sizeBytes)
+                    if (fingerprint != null && fingerprint in importedFingerprints) return false
+                }
+
+                seenUris.add(canonicalKey)
+                if (sig != null) seenSignatures.add(sig)
+                if (isPersistedImport && sizeBytes > 0L) {
+                    importedSizes.add(sizeBytes)
+                    if (fingerprint != null) importedFingerprints.add(fingerprint)
+                }
+                items.add(item)
+                return true
+            }
 
             // 1. User-picked persisted URIs (Photo Picker / SAF Files)
+            onProgress?.invoke(0.10f, "Loading imported media...")
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val savedUris = prefs.getStringSet(KEY_MEDIA_URIS, emptySet()).orEmpty()
             for (uriStr in savedUris) {
                 runCatching {
                     val uri = Uri.parse(uriStr)
                     val item = buildMediaItemFromUri(context, uri)
-                    if (item != null && seenUris.add(uriStr)) {
-                        items.add(item)
+                    if (item != null) {
+                        val sizeBytes = queryFileSizeBytes(context, uri)
+                        val rawName = queryDisplayName(context, uri).orEmpty().ifBlank { item.title }
+                        val isImported = uriStr.contains("/imported_media/")
+                        tryAddMedia(
+                            item = item,
+                            rawNameForSig = rawName,
+                            sizeBytes = sizeBytes,
+                            isImportedOrExported = isImported,
+                            isPersistedImport = true
+                        )
                     }
                 }
             }
 
             // 2. Persisted SAF Folders from "Files" (e.g. Photos, Videos, Pictures, Movies, DCIM)
+            onProgress?.invoke(0.32f, "Scanning linked media folders...")
             val treeUris = prefs.getStringSet(KEY_TREE_URIS, emptySet()).orEmpty()
             for (treeStr in treeUris) {
                 runCatching {
                     val treeUri = Uri.parse(treeStr)
                     val treeCollected = scanDocumentTreeForMedia(context, treeUri)
                     treeCollected.forEach { item ->
-                        val key = item.uriString ?: item.id
-                        if (seenUris.add(key)) {
-                            items.add(item)
-                        }
+                        val uriStr = item.uriString ?: item.id
+                        val sizeBytes = item.uriString?.let { queryFileSizeBytes(context, Uri.parse(it)) } ?: 0L
+                        val isExported = item.folderName.equals("NovaCut", ignoreCase = true) ||
+                            uriStr.contains("/imported_media/")
+                        tryAddMedia(
+                            item = item,
+                            rawNameForSig = item.title,
+                            sizeBytes = sizeBytes,
+                            isImportedOrExported = isExported,
+                            isPersistedImport = false
+                        )
                     }
                 }
             }
 
             // 3. App-scoped & accessible "Photos" / "Videos" / "Pictures" / "Movies" directories in Files
+            onProgress?.invoke(0.52f, "Scanning photo & video directories...")
             collectMediaFromDirectories(
+                context = context,
                 directories = getPhotoAndVideoDirectories(context),
                 seenUris = seenUris,
+                seenSignatures = seenSignatures,
+                importedSizes = importedSizes,
+                importedFingerprints = importedFingerprints,
                 outItems = items
             )
 
             // 4. Existing device videos via MediaStore
+            onProgress?.invoke(0.72f, "Indexing device videos (${items.size} found)...")
             runCatching {
-                val projection = arrayOf(
+                val projectionList = mutableListOf(
                     MediaStore.Video.Media._ID,
                     MediaStore.Video.Media.DISPLAY_NAME,
                     MediaStore.Video.Media.DURATION,
                     MediaStore.Video.Media.MIME_TYPE,
-                    MediaStore.Video.Media.BUCKET_DISPLAY_NAME
+                    MediaStore.Video.Media.BUCKET_DISPLAY_NAME,
+                    MediaStore.Video.Media.SIZE
                 )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    projectionList.add(MediaStore.Video.Media.RELATIVE_PATH)
+                }
                 context.contentResolver.query(
                     MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-                    projection,
+                    projectionList.toTypedArray(),
                     null,
                     null,
                     "${MediaStore.Video.Media.DATE_MODIFIED} DESC"
@@ -139,12 +265,18 @@ object DeviceMediaScanner {
                     val durCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
                     val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.MIME_TYPE)
                     val bucketCol = cursor.getColumnIndex(MediaStore.Video.Media.BUCKET_DISPLAY_NAME)
+                    val sizeCol = cursor.getColumnIndex(MediaStore.Video.Media.SIZE)
+                    val relCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        cursor.getColumnIndex(MediaStore.Video.Media.RELATIVE_PATH)
+                    } else -1
                     var count = 0
                     while (cursor.moveToNext() && count < 150) {
                         val mediaId = cursor.getLong(idCol)
                         val title = cursor.getString(nameCol) ?: "Device Video"
                         val duration = cursor.getLong(durCol).coerceAtLeast(3000L)
                         val mime = cursor.getString(mimeCol) ?: "video/mp4"
+                        val sizeBytes = if (sizeCol >= 0) cursor.getLong(sizeCol) else 0L
+                        val relPath = if (relCol >= 0) cursor.getString(relCol).orEmpty() else ""
                         val folder = if (bucketCol >= 0) {
                             cursor.getString(bucketCol)?.takeIf { it.isNotBlank() } ?: "Videos"
                         } else "Videos"
@@ -152,36 +284,45 @@ object DeviceMediaScanner {
                             MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
                             mediaId
                         ).toString()
-                        if (seenUris.add(contentUri)) {
-                            items.add(
-                                DeviceMediaItem(
-                                    id = "ms_vid_$mediaId",
-                                    title = title,
-                                    uriString = contentUri,
-                                    isVideo = true,
-                                    durationMs = duration,
-                                    mimeType = mime,
-                                    isDeviceFile = true,
-                                    folderName = folder
-                                )
-                            )
-                            count++
-                        }
+                        val isExported = folder.equals("NovaCut", ignoreCase = true) ||
+                            relPath.contains("NovaCut", ignoreCase = true)
+                        val added = tryAddMedia(
+                            item = DeviceMediaItem(
+                                id = "ms_vid_$mediaId",
+                                title = title,
+                                uriString = contentUri,
+                                isVideo = true,
+                                durationMs = duration,
+                                mimeType = mime,
+                                isDeviceFile = true,
+                                folderName = folder
+                            ),
+                            rawNameForSig = title,
+                            sizeBytes = sizeBytes,
+                            isImportedOrExported = isExported,
+                            isPersistedImport = false
+                        )
+                        if (added) count++
                     }
                 }
             }
 
             // 5. Existing device images via MediaStore
+            onProgress?.invoke(0.88f, "Indexing device photos (${items.size} found)...")
             runCatching {
-                val projection = arrayOf(
+                val projectionList = mutableListOf(
                     MediaStore.Images.Media._ID,
                     MediaStore.Images.Media.DISPLAY_NAME,
                     MediaStore.Images.Media.MIME_TYPE,
-                    MediaStore.Images.Media.BUCKET_DISPLAY_NAME
+                    MediaStore.Images.Media.BUCKET_DISPLAY_NAME,
+                    MediaStore.Images.Media.SIZE
                 )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    projectionList.add(MediaStore.Images.Media.RELATIVE_PATH)
+                }
                 context.contentResolver.query(
                     MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                    projection,
+                    projectionList.toTypedArray(),
                     null,
                     null,
                     "${MediaStore.Images.Media.DATE_MODIFIED} DESC"
@@ -190,11 +331,17 @@ object DeviceMediaScanner {
                     val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
                     val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.MIME_TYPE)
                     val bucketCol = cursor.getColumnIndex(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
+                    val sizeCol = cursor.getColumnIndex(MediaStore.Images.Media.SIZE)
+                    val relCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        cursor.getColumnIndex(MediaStore.Images.Media.RELATIVE_PATH)
+                    } else -1
                     var count = 0
                     while (cursor.moveToNext() && count < 150) {
                         val mediaId = cursor.getLong(idCol)
                         val title = cursor.getString(nameCol) ?: "Device Photo"
                         val mime = cursor.getString(mimeCol) ?: "image/jpeg"
+                        val sizeBytes = if (sizeCol >= 0) cursor.getLong(sizeCol) else 0L
+                        val relPath = if (relCol >= 0) cursor.getString(relCol).orEmpty() else ""
                         val folder = if (bucketCol >= 0) {
                             cursor.getString(bucketCol)?.takeIf { it.isNotBlank() } ?: "Photos"
                         } else "Photos"
@@ -202,80 +349,151 @@ object DeviceMediaScanner {
                             MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
                             mediaId
                         ).toString()
-                        if (seenUris.add(contentUri)) {
-                            items.add(
-                                DeviceMediaItem(
-                                    id = "ms_img_$mediaId",
-                                    title = title,
-                                    uriString = contentUri,
-                                    isVideo = false,
-                                    durationMs = 5000L,
-                                    mimeType = mime,
-                                    isDeviceFile = true,
-                                    folderName = folder
-                                )
-                            )
-                            count++
-                        }
+                        val isExported = folder.equals("NovaCut", ignoreCase = true) ||
+                            relPath.contains("NovaCut", ignoreCase = true)
+                        val added = tryAddMedia(
+                            item = DeviceMediaItem(
+                                id = "ms_img_$mediaId",
+                                title = title,
+                                uriString = contentUri,
+                                isVideo = false,
+                                durationMs = 5000L,
+                                mimeType = mime,
+                                isDeviceFile = true,
+                                folderName = folder
+                            ),
+                            rawNameForSig = title,
+                            sizeBytes = sizeBytes,
+                            isImportedOrExported = isExported,
+                            isPersistedImport = false
+                        )
+                        if (added) count++
                     }
                 }
             }
 
+            onProgress?.invoke(1f, "Loaded ${items.size} media items")
+            _cachedMedia.value = items
             items
         }
 
-    suspend fun loadDeviceAndStudioAudio(context: Context): List<DeviceAudioItem> =
+    suspend fun loadDeviceAndStudioAudio(
+        context: Context,
+        onProgress: ((Float, String) -> Unit)? = null
+    ): List<DeviceAudioItem> =
         withContext(Dispatchers.IO) {
             val items = mutableListOf<DeviceAudioItem>()
             val seenUris = mutableSetOf<String>()
+            val seenSignatures = mutableSetOf<String>()
+            val importedSizes = mutableSetOf<Long>()
+            val importedFingerprints = mutableSetOf<String>()
+
+            fun tryAddAudio(
+                item: DeviceAudioItem,
+                rawNameForSig: String,
+                sizeBytes: Long,
+                isImportedOrExported: Boolean,
+                isPersistedImport: Boolean
+            ): Boolean {
+                val uriStr = item.uriString ?: item.id
+                val canonicalKey = canonicalUriKey(uriStr)
+                if (canonicalKey in seenUris) return false
+
+                val sig = signatureKey("audio", rawNameForSig, sizeBytes, isImportedOrExported)
+                if (sig != null && sig in seenSignatures) return false
+
+                var fingerprint: String? = null
+                val shouldCheckFingerprint = sizeBytes > 0L && (isPersistedImport || sizeBytes in importedSizes)
+                if (shouldCheckFingerprint) {
+                    fingerprint = computeFastContentFingerprint(context, Uri.parse(uriStr), sizeBytes)
+                    if (fingerprint != null && fingerprint in importedFingerprints) return false
+                }
+
+                seenUris.add(canonicalKey)
+                if (sig != null) seenSignatures.add(sig)
+                if (isPersistedImport && sizeBytes > 0L) {
+                    importedSizes.add(sizeBytes)
+                    if (fingerprint != null) importedFingerprints.add(fingerprint)
+                }
+                items.add(item)
+                return true
+            }
 
             // 1. Persisted user-picked SAF audio files
+            onProgress?.invoke(0.15f, "Loading imported audio...")
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val savedAudio = prefs.getStringSet(KEY_AUDIO_URIS, emptySet()).orEmpty()
             for (uriStr in savedAudio) {
                 runCatching {
                     val uri = Uri.parse(uriStr)
                     val built = buildAudioItemFromUri(context, uri)
-                    if (built != null && seenUris.add(uriStr)) {
-                        items.add(built)
+                    if (built != null) {
+                        val sizeBytes = queryFileSizeBytes(context, uri)
+                        val rawName = queryDisplayName(context, uri).orEmpty().ifBlank { built.title }
+                        val isImported = uriStr.contains("/imported_media/")
+                        tryAddAudio(
+                            item = built,
+                            rawNameForSig = rawName,
+                            sizeBytes = sizeBytes,
+                            isImportedOrExported = isImported,
+                            isPersistedImport = true
+                        )
                     }
                 }
             }
 
             // 2. Persisted SAF Folders from "Files" (e.g. Audios, Music, Recordings)
+            onProgress?.invoke(0.40f, "Scanning linked audio folders...")
             val treeUris = prefs.getStringSet(KEY_TREE_URIS, emptySet()).orEmpty()
             for (treeStr in treeUris) {
                 runCatching {
                     val treeUri = Uri.parse(treeStr)
                     val treeAudio = scanDocumentTreeForAudio(context, treeUri)
                     treeAudio.forEach { item ->
-                        val key = item.uriString ?: item.id
-                        if (seenUris.add(key)) {
-                            items.add(item)
-                        }
+                        val uriStr = item.uriString ?: item.id
+                        val sizeBytes = item.uriString?.let { queryFileSizeBytes(context, Uri.parse(it)) } ?: 0L
+                        val isExported = item.folderName.equals("NovaCut", ignoreCase = true) ||
+                            uriStr.contains("/imported_media/")
+                        tryAddAudio(
+                            item = item,
+                            rawNameForSig = item.title,
+                            sizeBytes = sizeBytes,
+                            isImportedOrExported = isExported,
+                            isPersistedImport = false
+                        )
                     }
                 }
             }
 
             // 3. App-scoped & accessible "Audios" / "Music" / "Recordings" directories in Files
+            onProgress?.invoke(0.65f, "Scanning music & audio folders...")
             collectAudioFromDirectories(
+                context = context,
                 directories = getAudioDirectories(context),
                 seenUris = seenUris,
+                seenSignatures = seenSignatures,
+                importedSizes = importedSizes,
+                importedFingerprints = importedFingerprints,
                 outItems = items
             )
 
             // 4. Existing device audio via MediaStore
+            onProgress?.invoke(0.86f, "Indexing device audio (${items.size} found)...")
             runCatching {
-                val projection = arrayOf(
+                val projectionList = mutableListOf(
                     MediaStore.Audio.Media._ID,
                     MediaStore.Audio.Media.TITLE,
                     MediaStore.Audio.Media.DISPLAY_NAME,
                     MediaStore.Audio.Media.ARTIST,
-                    MediaStore.Audio.Media.DURATION
+                    MediaStore.Audio.Media.DURATION,
+                    MediaStore.Audio.Media.SIZE
                 )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    projectionList.add(MediaStore.Audio.Media.RELATIVE_PATH)
+                }
                 context.contentResolver.query(
                     MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                    projection,
+                    projectionList.toTypedArray(),
                     null,
                     null,
                     "${MediaStore.Audio.Media.DATE_MODIFIED} DESC"
@@ -285,40 +503,52 @@ object DeviceMediaScanner {
                     val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
                     val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
                     val durCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+                    val sizeCol = cursor.getColumnIndex(MediaStore.Audio.Media.SIZE)
+                    val relCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        cursor.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
+                    } else -1
                     var count = 0
                     while (cursor.moveToNext() && count < 150) {
                         val audioId = cursor.getLong(idCol)
+                        val displayName = cursor.getString(nameCol).orEmpty()
                         val title = cursor.getString(titleCol)?.takeIf { it.isNotBlank() }
-                            ?: cursor.getString(nameCol)
+                            ?: displayName.takeIf { it.isNotBlank() }
                             ?: "Device Audio"
                         val artist = cursor.getString(artistCol)
                             ?.takeIf { it.isNotBlank() && it != "<unknown>" }
                             ?: "Device Audio"
                         val duration = cursor.getLong(durCol).coerceAtLeast(3000L)
+                        val sizeBytes = if (sizeCol >= 0) cursor.getLong(sizeCol) else 0L
+                        val relPath = if (relCol >= 0) cursor.getString(relCol).orEmpty() else ""
                         val uriStr = ContentUris.withAppendedId(
                             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                             audioId
                         ).toString()
-                        if (seenUris.add(uriStr)) {
-                            items.add(
-                                DeviceAudioItem(
-                                    id = "ms_aud_$audioId",
-                                    title = title,
-                                    artist = artist,
-                                    uriString = uriStr,
-                                    durationMs = duration,
-                                    accentColorHex = AUDIO_CARD_COLORS[abs(title.hashCode()) % AUDIO_CARD_COLORS.size],
-                                    isDeviceFile = true,
-                                    waveformSamples = defaultWaveForTitle(title),
-                                    folderName = "Device Audio"
-                                )
-                            )
-                            count++
-                        }
+                        val isExported = relPath.contains("NovaCut", ignoreCase = true)
+                        val added = tryAddAudio(
+                            item = DeviceAudioItem(
+                                id = "ms_aud_$audioId",
+                                title = title,
+                                artist = artist,
+                                uriString = uriStr,
+                                durationMs = duration,
+                                accentColorHex = AUDIO_CARD_COLORS[abs(title.hashCode()) % AUDIO_CARD_COLORS.size],
+                                isDeviceFile = true,
+                                waveformSamples = defaultWaveForTitle(title),
+                                folderName = "Device Audio"
+                            ),
+                            rawNameForSig = displayName.ifBlank { title },
+                            sizeBytes = sizeBytes,
+                            isImportedOrExported = isExported,
+                            isPersistedImport = false
+                        )
+                        if (added) count++
                     }
                 }
             }
 
+            onProgress?.invoke(1f, "Loaded ${items.size} audio tracks")
+            _cachedAudio.value = items
             items
         }
 
@@ -503,21 +733,17 @@ object DeviceMediaScanner {
         uris: List<Uri>
     ): List<DeviceMediaItem> = withContext(Dispatchers.IO) {
         if (uris.isEmpty()) return@withContext emptyList()
-        val durableUris = uris.map { uri -> materializeUriToAppStorage(context, uri) }
+        val durableUris = uris
+            .map { uri -> materializeUriToAppStorage(context, uri) }
+            .distinctBy { canonicalUriKey(it.toString()) }
         persistPickedMediaUris(context, durableUris, commitSync = true)
-        durableUris.mapNotNull { durableUri ->
-            val built = buildMediaItemFromUri(context, durableUri)
-            if (built != null) {
-                exportUriToScopedMediaStore(
-                    context = context,
-                    sourceUri = durableUri,
-                    displayName = built.title,
-                    mimeType = built.mimeType,
-                    kind = if (built.isVideo) "video" else "image"
-                )
-            }
-            built
+        val built = durableUris.mapNotNull { durableUri ->
+            buildMediaItemFromUri(context, durableUri)
         }
+        if (_isMediaLibraryPreloaded.value && built.isNotEmpty()) {
+            loadDeviceAndStudioMedia(context.applicationContext ?: context)
+        }
+        built
     }
 
     suspend fun importPickedAudioUris(
@@ -525,23 +751,17 @@ object DeviceMediaScanner {
         uris: List<Uri>
     ): List<DeviceAudioItem> = withContext(Dispatchers.IO) {
         if (uris.isEmpty()) return@withContext emptyList()
-        val durableUris = uris.map { uri -> materializeUriToAppStorage(context, uri, categoryHint = "audio") }
+        val durableUris = uris
+            .map { uri -> materializeUriToAppStorage(context, uri, categoryHint = "audio") }
+            .distinctBy { canonicalUriKey(it.toString()) }
         persistPickedAudioUris(context, durableUris, commitSync = true)
-        durableUris.mapNotNull { durableUri ->
-            val built = buildAudioItemFromUri(context, durableUri)
-            if (built != null) {
-                val ext = durableUri.toString().substringAfterLast('.', "m4a").lowercase(Locale.US)
-                val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "audio/mp4"
-                exportUriToScopedMediaStore(
-                    context = context,
-                    sourceUri = durableUri,
-                    displayName = built.title,
-                    mimeType = mime,
-                    kind = "audio"
-                )
-            }
-            built
+        val built = durableUris.mapNotNull { durableUri ->
+            buildAudioItemFromUri(context, durableUri)
         }
+        if (_isMediaLibraryPreloaded.value && built.isNotEmpty()) {
+            loadDeviceAndStudioAudio(context.applicationContext ?: context)
+        }
+        built
     }
 
     fun registerExternalFileInStudioLibrary(
@@ -993,71 +1213,112 @@ object DeviceMediaScanner {
     }
 
     private fun collectMediaFromDirectories(
+        context: Context,
         directories: List<File>,
         seenUris: MutableSet<String>,
+        seenSignatures: MutableSet<String>,
+        importedSizes: Set<Long>,
+        importedFingerprints: Set<String>,
         outItems: MutableList<DeviceMediaItem>
     ) {
         val allowedExt = IMAGE_EXTENSIONS + VIDEO_EXTENSIONS
         for (dir in directories) {
             val files = listFilesRecursively(dir, allowedExt, maxDepth = 3, maxFiles = 60)
             for (file in files) {
-                val uriStr = Uri.fromFile(file).toString()
-                if (seenUris.add(uriStr)) {
-                    val ext = file.extension.lowercase(Locale.US)
-                    val isVid = ext in VIDEO_EXTENSIONS
-                    val dur = when {
-                        isVid -> readDurationMsFromPath(file.absolutePath)
-                        ext == "gif" -> runCatching {
-                            val hdr = file.readBytes()
-                            com.kidgamer0022.supernova.engine.GifFrameDecoder.parseMetadata(hdr)?.totalDurationMs
-                        }.getOrNull() ?: 5000L
-                        else -> 5000L
-                    }
-                    val folderLabel = file.parentFile?.name?.takeIf { it.isNotBlank() }
-                        ?: if (isVid) "Videos" else "Photos"
-                    outItems.add(
-                        DeviceMediaItem(
-                            id = "file_media_${uriStr.hashCode()}",
-                            title = file.name,
-                            uriString = uriStr,
-                            isVideo = isVid,
-                            durationMs = dur,
-                            mimeType = if (isVid) "video/$ext" else "image/$ext",
-                            isDeviceFile = true,
-                            folderName = folderLabel
-                        )
-                    )
+                val uri = Uri.fromFile(file)
+                val uriStr = uri.toString()
+                val canonicalKey = canonicalUriKey(uriStr)
+                if (canonicalKey in seenUris) continue
+
+                val ext = file.extension.lowercase(Locale.US)
+                val isVid = ext in VIDEO_EXTENSIONS
+                val sizeBytes = file.length()
+                val isImportedOrExported = file.absolutePath.contains("/imported_media/") ||
+                    file.parentFile?.name.equals("NovaCut", ignoreCase = true)
+                val sig = signatureKey(if (isVid) "video" else "image", file.name, sizeBytes, isImportedOrExported)
+                if (sig != null && sig in seenSignatures) continue
+                if (sizeBytes > 0L && sizeBytes in importedSizes) {
+                    val fp = computeFastContentFingerprint(context, uri, sizeBytes)
+                    if (fp != null && fp in importedFingerprints) continue
                 }
+
+                seenUris.add(canonicalKey)
+                if (sig != null) seenSignatures.add(sig)
+                val dur = when {
+                    isVid -> readDurationMsFromPath(file.absolutePath)
+                    ext == "gif" -> runCatching {
+                        val hdr = file.readBytes()
+                        com.kidgamer0022.supernova.engine.GifFrameDecoder.parseMetadata(hdr)?.totalDurationMs
+                    }.getOrNull() ?: 5000L
+                    else -> 5000L
+                }
+                val folderLabel = file.parentFile?.name?.takeIf { it.isNotBlank() }
+                    ?: if (isVid) "Videos" else "Photos"
+                val displayTitle = stripImportedDisplayPrefix(file.name, file.absolutePath.contains("/imported_media/"))
+                outItems.add(
+                    DeviceMediaItem(
+                        id = "file_media_${canonicalKey.hashCode()}",
+                        title = displayTitle,
+                        uriString = uriStr,
+                        isVideo = isVid,
+                        durationMs = dur,
+                        mimeType = if (isVid) "video/$ext" else "image/$ext",
+                        isDeviceFile = true,
+                        folderName = folderLabel
+                    )
+                )
             }
         }
     }
 
     private fun collectAudioFromDirectories(
+        context: Context,
         directories: List<File>,
         seenUris: MutableSet<String>,
+        seenSignatures: MutableSet<String>,
+        importedSizes: Set<Long>,
+        importedFingerprints: Set<String>,
         outItems: MutableList<DeviceAudioItem>
     ) {
         for (dir in directories) {
             val files = listFilesRecursively(dir, AUDIO_EXTENSIONS, maxDepth = 3, maxFiles = 60)
             for (file in files) {
-                val uriStr = Uri.fromFile(file).toString()
-                if (seenUris.add(uriStr)) {
-                    val dur = readDurationMsFromPath(file.absolutePath)
-                    val folderLabel = file.parentFile?.name?.takeIf { it.isNotBlank() } ?: "Audios"
-                    outItems.add(
-                        DeviceAudioItem(
-                            id = "file_aud_${uriStr.hashCode()}",
-                            title = file.nameWithoutExtension,
-                            artist = folderLabel,
-                            uriString = uriStr,
-                            durationMs = dur,
-                            accentColorHex = AUDIO_CARD_COLORS[abs(file.name.hashCode()) % AUDIO_CARD_COLORS.size],
-                            isDeviceFile = true,
-                            waveformSamples = defaultWaveForTitle(file.name),
-                            folderName = folderLabel
-                        )
-                    )
+                val uri = Uri.fromFile(file)
+                val uriStr = uri.toString()
+                val canonicalKey = canonicalUriKey(uriStr)
+                if (canonicalKey in seenUris) continue
+
+                val sizeBytes = file.length()
+                val isImportedOrExported = file.absolutePath.contains("/imported_media/") ||
+                    file.parentFile?.name.equals("NovaCut", ignoreCase = true)
+                val sig = signatureKey("audio", file.name, sizeBytes, isImportedOrExported)
+                if (sig != null && sig in seenSignatures) continue
+                if (sizeBytes > 0L && sizeBytes in importedSizes) {
+                    val fp = computeFastContentFingerprint(context, uri, sizeBytes)
+                    if (fp != null && fp in importedFingerprints) continue
                 }
+
+                seenUris.add(canonicalKey)
+                if (sig != null) seenSignatures.add(sig)
+                val dur = readDurationMsFromPath(file.absolutePath)
+                val folderLabel = file.parentFile?.name?.takeIf { it.isNotBlank() } ?: "Audios"
+                val displayTitle = stripImportedDisplayPrefix(
+                    file.nameWithoutExtension,
+                    file.absolutePath.contains("/imported_media/")
+                )
+                outItems.add(
+                    DeviceAudioItem(
+                        id = "file_aud_${canonicalKey.hashCode()}",
+                        title = displayTitle,
+                        artist = folderLabel,
+                        uriString = uriStr,
+                        durationMs = dur,
+                        accentColorHex = AUDIO_CARD_COLORS[abs(displayTitle.hashCode()) % AUDIO_CARD_COLORS.size],
+                        isDeviceFile = true,
+                        waveformSamples = defaultWaveForTitle(displayTitle),
+                        folderName = folderLabel
+                    )
+                )
             }
         }
     }
@@ -1076,7 +1337,7 @@ object DeviceMediaScanner {
             for (child in children) {
                 if (results.size >= maxFiles) break
                 if (child.isDirectory) {
-                    if (!child.name.startsWith(".")) {
+                    if (!child.name.startsWith(".") && child.name != "_staging") {
                         walk(child, depth + 1)
                     }
                 } else if (child.isFile && child.length() > 0L) {
@@ -1244,7 +1505,8 @@ object DeviceMediaScanner {
         val isVideo = isVideoUri(context, uriStr, mime.startsWith("video/"))
         val isGif = !isVideo && isGifUri(context, uriStr)
         val rawName = queryDisplayName(context, uri)
-        val name = rawName?.takeIf { it.isNotBlank() }
+        val cleanName = rawName?.let { stripImportedDisplayPrefix(it, uriStr.contains("/imported_media/")) }
+        val name = cleanName?.takeIf { it.isNotBlank() }
             ?: (if (isVideo) "Device Video" else if (isGif) "GIF Animation" else "Device Image")
         val duration = if (isVideo) {
             readDurationMsFromUri(context, uri)
@@ -1267,19 +1529,134 @@ object DeviceMediaScanner {
     }
 
     fun buildAudioItemFromUri(context: Context, uri: Uri): DeviceAudioItem? {
-        val name = queryDisplayName(context, uri) ?: "Device Audio"
+        val uriStr = uri.toString()
+        val rawName = queryDisplayName(context, uri) ?: "Device Audio"
+        val cleanName = stripImportedDisplayPrefix(rawName, uriStr.contains("/imported_media/"))
         val duration = readDurationMsFromUri(context, uri)
+        val title = cleanName.substringBeforeLast(".").ifBlank { cleanName }
         return DeviceAudioItem(
-            id = "picked_aud_${uri.toString().hashCode()}",
-            title = name.substringBeforeLast(".").ifBlank { name },
+            id = "picked_aud_${uriStr.hashCode()}",
+            title = title,
             artist = "Device Audio File",
-            uriString = uri.toString(),
+            uriString = uriStr,
             durationMs = duration,
-            accentColorHex = AUDIO_CARD_COLORS[abs(name.hashCode()) % AUDIO_CARD_COLORS.size],
+            accentColorHex = AUDIO_CARD_COLORS[abs(title.hashCode()) % AUDIO_CARD_COLORS.size],
             isDeviceFile = true,
-            waveformSamples = defaultWaveForTitle(name),
+            waveformSamples = defaultWaveForTitle(title),
             folderName = "Audios"
         )
+    }
+
+    private val IMPORTED_HASH_PREFIX_REGEX = Regex("^\\d{4,}_(.+)$")
+
+    private fun canonicalUriKey(uriStr: String): String {
+        val uri = runCatching { Uri.parse(uriStr) }.getOrNull() ?: return uriStr
+        if (uri.scheme == "file" && !uri.path.isNullOrBlank()) {
+            val canonical = runCatching { File(uri.path!!).canonicalPath }.getOrDefault(uri.path!!)
+            return "file://$canonical"
+        }
+        return uriStr
+    }
+
+    private fun stripImportedDisplayPrefix(name: String, isImportedPath: Boolean): String {
+        if (!isImportedPath) return name
+        return IMPORTED_HASH_PREFIX_REGEX.matchEntire(name)?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() } ?: name
+    }
+
+    private fun signatureKey(
+        kind: String,
+        rawName: String,
+        sizeBytes: Long,
+        isImportedOrExported: Boolean
+    ): String? {
+        if (sizeBytes <= 0L) return null
+        val fileName = rawName.substringAfterLast('/').substringAfterLast('\\')
+        val withoutExt = fileName.substringBeforeLast('.')
+        val stripped = if (isImportedOrExported) {
+            IMPORTED_HASH_PREFIX_REGEX.matchEntire(withoutExt)?.groupValues?.getOrNull(1) ?: withoutExt
+        } else {
+            withoutExt
+        }
+        val normalized = stripped
+            .lowercase(Locale.US)
+            .replace(Regex("[^a-z0-9._-]+"), "_")
+            .trim('_', '-', '.')
+            .take(40)
+        if (normalized.isBlank()) return null
+        return "$kind|$normalized|$sizeBytes"
+    }
+
+    private fun queryFileSizeBytes(context: Context, uri: Uri): Long {
+        if (uri.scheme == "file") {
+            return uri.path?.let { runCatching { File(it).length() }.getOrDefault(0L) } ?: 0L
+        }
+        return runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)
+                ?.use { cursor ->
+                    if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else 0L
+                } ?: 0L
+        }.getOrDefault(0L)
+    }
+
+    private fun computeFastContentFingerprint(context: Context, uri: Uri, sizeBytes: Long): String? {
+        if (sizeBytes <= 0L) return null
+        val sampleSize = 64 * 1024
+        return runCatching {
+            val digest = MessageDigest.getInstance("SHA-256")
+            var sz = sizeBytes
+            for (i in 0 until 8) {
+                digest.update((sz and 0xFFL).toByte())
+                sz = sz ushr 8
+            }
+
+            fun hashFromChannel(channel: java.nio.channels.FileChannel): Boolean {
+                val readBuf = java.nio.ByteBuffer.allocate(sampleSize)
+                if (sizeBytes <= sampleSize * 2L) {
+                    channel.position(0L)
+                    while (true) {
+                        readBuf.clear()
+                        val read = channel.read(readBuf)
+                        if (read <= 0) break
+                        digest.update(readBuf.array(), 0, read)
+                    }
+                } else {
+                    channel.position(0L)
+                    var headRemaining = sampleSize
+                    while (headRemaining > 0) {
+                        readBuf.clear()
+                        readBuf.limit(headRemaining)
+                        val read = channel.read(readBuf)
+                        if (read <= 0) break
+                        digest.update(readBuf.array(), 0, read)
+                        headRemaining -= read
+                    }
+                    val tailStart = (sizeBytes - sampleSize).coerceAtLeast(0L)
+                    channel.position(tailStart)
+                    var tailRemaining = sampleSize
+                    while (tailRemaining > 0) {
+                        readBuf.clear()
+                        readBuf.limit(tailRemaining)
+                        val read = channel.read(readBuf)
+                        if (read <= 0) break
+                        digest.update(readBuf.array(), 0, read)
+                        tailRemaining -= read
+                    }
+                }
+                return true
+            }
+
+            val hashed = if (uri.scheme == "file" && !uri.path.isNullOrBlank()) {
+                val file = File(uri.path!!)
+                if (!file.exists() || !file.isFile) return@runCatching null
+                FileInputStream(file).use { fis -> hashFromChannel(fis.channel) }
+            } else {
+                context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                    FileInputStream(pfd.fileDescriptor).use { fis -> hashFromChannel(fis.channel) }
+                } ?: false
+            }
+            if (!hashed) return@runCatching null
+            digest.digest().joinToString("") { "%02x".format(it) }
+        }.getOrNull()
     }
 
     private fun queryDisplayName(context: Context, uri: Uri): String? {

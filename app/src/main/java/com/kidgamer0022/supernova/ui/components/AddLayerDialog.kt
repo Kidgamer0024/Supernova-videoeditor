@@ -128,6 +128,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kidgamer0022.supernova.data.DeviceAudioItem
 import com.kidgamer0022.supernova.data.DeviceMediaItem
 import com.kidgamer0022.supernova.data.DeviceMediaScanner
@@ -246,16 +247,21 @@ fun AddLayerDialog(
     var mediaFilter by remember { mutableStateOf(MediaFilterMode.ALL) }
     var isImportingMedia by remember { mutableStateOf(false) }
 
-    var deviceMedia by remember { mutableStateOf<List<DeviceMediaItem>>(emptyList()) }
-    var deviceAudio by remember { mutableStateOf<List<DeviceAudioItem>>(emptyList()) }
+    val deviceMedia by DeviceMediaScanner.cachedMedia.collectAsStateWithLifecycle()
+    val deviceAudio by DeviceMediaScanner.cachedAudio.collectAsStateWithLifecycle()
+    val isLibraryPreloaded by DeviceMediaScanner.isMediaLibraryPreloaded.collectAsStateWithLifecycle()
     var audioSearchQuery by remember { mutableStateOf("") }
     var refreshTrigger by remember { mutableIntStateOf(0) }
+    var mediaRefreshTrigger by remember { mutableIntStateOf(0) }
+    var audioRefreshTrigger by remember { mutableIntStateOf(0) }
     var requestedVisualPermOnce by remember { mutableStateOf(false) }
     var requestedAudioPermOnce by remember { mutableStateOf(false) }
 
     val mediaLibPermissions = rememberMediaLibraryPermissionState { _, _ ->
         refreshTrigger++
     }
+    var lastPermissionSnapshot by remember { mutableStateOf(mediaLibPermissions.snapshot) }
+    var lastNewgroundsCount by remember { mutableIntStateOf(downloadedNewgroundsUris.size) }
 
     fun submitImportedClips(clips: List<ClipItem>) {
         if (clips.isEmpty()) return
@@ -286,10 +292,40 @@ fun AddLayerDialog(
         }
     }
 
-    // Load real device MediaStore, persisted picked media, and linked folders whenever permissions or refresh change
-    LaunchedEffect(refreshTrigger, downloadedNewgroundsUris.size, mediaLibPermissions.snapshot) {
-        deviceMedia = DeviceMediaScanner.loadDeviceAndStudioMedia(context)
-        deviceAudio = DeviceMediaScanner.loadDeviceAndStudioAudio(context)
+    // Fallback load only if startup preload hasn't run yet (e.g. skipped in tests or direct entry)
+    LaunchedEffect(isLibraryPreloaded) {
+        if (!isLibraryPreloaded) {
+            DeviceMediaScanner.preloadAllMediaAndAudio(context.applicationContext)
+        }
+    }
+
+    // Re-scan only when the user explicitly refreshes, links a folder, or permissions/downloads actually change
+    LaunchedEffect(refreshTrigger) {
+        if (refreshTrigger > 0) {
+            DeviceMediaScanner.preloadAllMediaAndAudio(context.applicationContext, forceRefresh = true)
+        }
+    }
+    LaunchedEffect(mediaRefreshTrigger) {
+        if (mediaRefreshTrigger > 0) {
+            DeviceMediaScanner.loadDeviceAndStudioMedia(context.applicationContext)
+        }
+    }
+    LaunchedEffect(audioRefreshTrigger) {
+        if (audioRefreshTrigger > 0) {
+            DeviceMediaScanner.loadDeviceAndStudioAudio(context.applicationContext)
+        }
+    }
+    LaunchedEffect(mediaLibPermissions.snapshot) {
+        if (mediaLibPermissions.snapshot != lastPermissionSnapshot) {
+            lastPermissionSnapshot = mediaLibPermissions.snapshot
+            DeviceMediaScanner.preloadAllMediaAndAudio(context.applicationContext, forceRefresh = true)
+        }
+    }
+    LaunchedEffect(downloadedNewgroundsUris.size) {
+        if (downloadedNewgroundsUris.size != lastNewgroundsCount) {
+            lastNewgroundsCount = downloadedNewgroundsUris.size
+            DeviceMediaScanner.loadDeviceAndStudioAudio(context.applicationContext)
+        }
     }
 
     // Play-Policy Compliant Android Photo Picker (Zero storage permission needed)
@@ -316,7 +352,6 @@ fun AddLayerDialog(
                             currentStart += clipDuration
                         }
                     }
-                    refreshTrigger++
                     if (builtClips.isNotEmpty()) {
                         submitImportedClips(builtClips)
                     } else {
@@ -354,7 +389,6 @@ fun AddLayerDialog(
                         }
                     }
                     audioSynthesizerEngine?.stop()
-                    refreshTrigger++
                     if (builtClips.isNotEmpty()) {
                         submitImportedClips(builtClips)
                     } else {
@@ -387,7 +421,6 @@ fun AddLayerDialog(
                             durationMs = item.durationMs.coerceIn(1000L, 120_000L)
                         )
                     }
-                    refreshTrigger++
                     if (builtClips.isNotEmpty()) {
                         submitImportedClips(builtClips)
                     } else {
@@ -431,7 +464,6 @@ fun AddLayerDialog(
                             blendMode = ClipBlendMode.SCREEN
                         )
                     }
-                    refreshTrigger++
                     if (builtClips.isNotEmpty()) {
                         submitImportedClips(builtClips)
                     }
@@ -624,7 +656,7 @@ fun AddLayerDialog(
                                                     mediaLibPermissions.requestVisualPermissions()
                                                 },
                                                 onOpenPermissionSettings = { mediaLibPermissions.openAppSettings() },
-                                                onRefreshMedia = { refreshTrigger++ },
+                                                onRefreshMedia = { mediaRefreshTrigger++ },
                                                 onSelectFilter = { mediaFilter = it },
                                                 onPickPsdOrFile = {
                                                     psdPickerLauncher.launch(arrayOf("image/*", "video/*", "application/octet-stream"))
@@ -700,7 +732,7 @@ fun AddLayerDialog(
                                                 hasAudioPermission = mediaLibPermissions.hasAudioAccess,
                                                 onRequestAudioPermission = { mediaLibPermissions.requestAudioPermissions() },
                                                 onOpenPermissionSettings = { mediaLibPermissions.openAppSettings() },
-                                                onRefreshAudio = { refreshTrigger++ },
+                                                onRefreshAudio = { audioRefreshTrigger++ },
                                                 onSearchChange = { audioSearchQuery = it },
                                                 isPlayingPreview = isPlayingPreview,
                                                 currentPreviewId = currentPreviewTrackId,

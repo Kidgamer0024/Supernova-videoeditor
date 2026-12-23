@@ -1364,6 +1364,14 @@ fun EditorScreen(
                 onDownloadNewgrounds = { track, importToTimeline ->
                     viewModel.downloadAndImportNewgroundsTrack(context, track, importToTimeline)
                 },
+                onDownloadNewgroundsById = { songId, onSuccess ->
+                    viewModel.downloadAndUseNewgroundsSongId(
+                        context = context,
+                        rawSongId = songId,
+                        onSuccessImported = onSuccess
+                    )
+                },
+                onClearNewgroundsError = { viewModel.clearNewgroundsError() },
                 giphyStickers = giphyStickers,
                 isGiphyStickersLoading = isGiphyStickersLoading,
                 giphyStickersError = giphyStickersError,

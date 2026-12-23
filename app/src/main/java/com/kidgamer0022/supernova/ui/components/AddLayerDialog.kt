@@ -38,6 +38,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
@@ -106,6 +108,11 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -113,6 +120,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -212,6 +221,8 @@ fun AddLayerDialog(
     onSearchNewgrounds: (String) -> Unit = {},
     onPreviewNewgrounds: (NewgroundsTrack) -> Unit = {},
     onDownloadNewgrounds: (NewgroundsTrack, Boolean) -> Unit = { _, _ -> },
+    onDownloadNewgroundsById: (String, () -> Unit) -> Unit = { _, _ -> },
+    onClearNewgroundsError: () -> Unit = {},
     giphyStickers: List<GiphyMediaItem> = emptyList(),
     isGiphyStickersLoading: Boolean = false,
     giphyStickersError: String? = null,
@@ -737,6 +748,13 @@ fun AddLayerDialog(
                                                         onDismiss()
                                                     }
                                                 },
+                                                onDownloadNewgroundsById = { songId, onSuccess ->
+                                                    onDownloadNewgroundsById(songId) {
+                                                        onSuccess()
+                                                        onDismiss()
+                                                    }
+                                                },
+                                                onClearNewgroundsError = onClearNewgroundsError,
                                                 onImportAudio = { item ->
                                                     if (!isImportingMedia) {
                                                         isImportingMedia = true
@@ -1665,6 +1683,8 @@ private fun AudioCategoryContent(
     onSearchNewgrounds: (String) -> Unit = {},
     onPreviewNewgrounds: (NewgroundsTrack) -> Unit = {},
     onDownloadNewgrounds: (NewgroundsTrack, Boolean) -> Unit = { _, _ -> },
+    onDownloadNewgroundsById: (String, () -> Unit) -> Unit = { _, _ -> },
+    onClearNewgroundsError: () -> Unit = {},
     onImportAudio: (DeviceAudioItem) -> Unit
 ) {
     val palette = studioPalette()
@@ -1941,8 +1961,18 @@ private fun AudioCategoryContent(
                 }
             }
 
-            // Newgrounds Audio Portal Browser & Downloader
+            // Newgrounds Song ID Downloader (Download, Save to Device & Auto-Use)
             item {
+                var ngSongIdInput by remember { mutableStateOf("") }
+                val submitSongId: () -> Unit = {
+                    if (!isNewgroundsLoading && ngSongIdInput.isNotBlank()) {
+                        onDownloadNewgroundsById(ngSongIdInput) {
+                            ngSongIdInput = ""
+                        }
+                    }
+                }
+                val activeNgProgress = newgroundsDownloadingProgress.values.firstOrNull()
+
                 Surface(
                     shape = uiConfig.cardShape,
                     color = palette.cardBg,
@@ -1955,50 +1985,132 @@ private fun AudioCategoryContent(
                         modifier = Modifier.padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        Column {
+                            Text(
+                                text = strings.searchNewgrounds,
+                                color = palette.textPrimary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
+                            Text(
+                                text = "Enter a Newgrounds Song ID and click Enter to download, save to device & use",
+                                color = palette.textMuted,
+                                fontSize = 10.sp
+                            )
+                        }
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = strings.searchNewgrounds,
-                                    color = palette.textPrimary,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp
-                                )
-                                Text(
-                                    text = "Browse, preview, download & save directly to Audio",
-                                    color = palette.textMuted,
-                                    fontSize = 10.sp
-                                )
-                            }
-                            Button(
-                                onClick = { onSearchNewgrounds(searchQuery) },
+                            OutlinedTextField(
+                                value = ngSongIdInput,
+                                onValueChange = { next ->
+                                    ngSongIdInput = next
+                                    if (!newgroundsError.isNullOrBlank()) {
+                                        onClearNewgroundsError()
+                                    }
+                                },
+                                placeholder = {
+                                    Text(
+                                        text = "Song ID (e.g. 803223)",
+                                        color = palette.textMuted,
+                                        fontSize = 12.sp
+                                    )
+                                },
+                                singleLine = true,
                                 enabled = !isNewgroundsLoading,
+                                textStyle = TextStyle(color = palette.textPrimary, fontSize = 13.sp),
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Text,
+                                    imeAction = ImeAction.Go
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onGo = { submitSongId() },
+                                    onDone = { submitSongId() },
+                                    onSend = { submitSongId() },
+                                    onSearch = { submitSongId() }
+                                ),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = palette.accentTertiary,
+                                    unfocusedBorderColor = palette.border,
+                                    focusedContainerColor = palette.surfaceVariant,
+                                    unfocusedContainerColor = palette.surfaceVariant,
+                                    focusedTextColor = palette.textPrimary,
+                                    unfocusedTextColor = palette.textPrimary,
+                                    cursorColor = palette.accentPrimary
+                                ),
+                                shape = uiConfig.chipShape,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .onPreviewKeyEvent { keyEvent ->
+                                        if ((keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter) &&
+                                            keyEvent.type == KeyEventType.KeyUp
+                                        ) {
+                                            submitSongId()
+                                            true
+                                        } else {
+                                            false
+                                        }
+                                    }
+                                    .testTag("ng_song_id_input")
+                            )
+
+                            Button(
+                                onClick = submitSongId,
+                                enabled = !isNewgroundsLoading && ngSongIdInput.isNotBlank(),
                                 shape = uiConfig.buttonShape,
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = palette.accentTertiary,
                                     contentColor = palette.onAccentPrimary
                                 ),
                                 modifier = Modifier
-                                    .heightIn(min = 38.dp)
-                                    .testTag("ng_search_button")
+                                    .heightIn(min = 48.dp)
+                                    .testTag("ng_song_id_enter_button")
                             ) {
                                 if (isNewgroundsLoading) {
                                     CircularProgressIndicator(
                                         color = palette.onAccentPrimary,
                                         strokeWidth = 2.dp,
-                                        modifier = Modifier.size(14.dp)
+                                        modifier = Modifier.size(16.dp)
                                     )
                                 } else {
+                                    Icon(
+                                        imageVector = Icons.Default.CloudDownload,
+                                        contentDescription = "Download & Use Song",
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        text = if (searchQuery.isBlank()) "Browse Portal" else "Search NG",
-                                        fontSize = 11.sp,
+                                        text = "Enter",
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
+                            }
+                        }
+
+                        if (isNewgroundsLoading || activeNgProgress != null) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                if (activeNgProgress != null) {
+                                    LinearProgressIndicator(
+                                        progress = { activeNgProgress.coerceIn(0f, 1f) },
+                                        color = palette.accentPrimary,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                } else {
+                                    LinearProgressIndicator(
+                                        color = palette.accentPrimary,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                                Text(
+                                    text = "Downloading song, saving to device & applying...",
+                                    color = palette.textMuted,
+                                    fontSize = 10.sp
+                                )
                             }
                         }
 

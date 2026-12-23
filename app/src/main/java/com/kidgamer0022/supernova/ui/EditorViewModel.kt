@@ -3406,6 +3406,69 @@ class EditorViewModel(
         onAddLayerClipConfirmed(editorClip)
     }
 
+    fun clearNewgroundsError() {
+        _newgroundsError.value = null
+    }
+
+    fun downloadAndUseNewgroundsSongId(
+        context: Context,
+        rawSongId: String,
+        onSuccessImported: () -> Unit = {}
+    ) {
+        val cleanId = newgroundsClient.extractSongId(rawSongId)
+        if (cleanId == null) {
+            _newgroundsError.value = "Enter a valid Newgrounds Song ID (e.g. 803223)."
+            return
+        }
+        if (_isNewgroundsLoading.value || _newgroundsDownloadingProgress.value.containsKey(cleanId)) return
+
+        viewModelScope.launch {
+            _isNewgroundsLoading.value = true
+            _newgroundsError.value = null
+            _newgroundsDownloadingProgress.value = _newgroundsDownloadingProgress.value + (cleanId to 0.05f)
+            try {
+                val res = newgroundsClient.downloadTrackBySongId(
+                    context = context.applicationContext,
+                    rawSongId = cleanId
+                ) { prog ->
+                    _newgroundsDownloadingProgress.value =
+                        _newgroundsDownloadingProgress.value + (cleanId to prog.coerceIn(0.05f, 1f))
+                }
+                val downloaded = res.getOrElse { err ->
+                    val msg = err.message ?: "Failed to download Song #$cleanId."
+                    _newgroundsError.value = msg
+                    _undoToastMessage.value = msg
+                    return@launch
+                }
+
+                val track = downloaded.track
+                _downloadedNewgroundsUris.value = _downloadedNewgroundsUris.value + (track.id to downloaded.uriString)
+                _newgroundsTracks.value = listOf(track) + _newgroundsTracks.value.filterNot { it.id == track.id }
+
+                val displayTitle = if (track.artist.isNotBlank() && track.artist != "Newgrounds Creator") {
+                    "${track.title} — ${track.artist}"
+                } else {
+                    track.title
+                }
+                val clip = ClipItem(
+                    title = displayTitle,
+                    type = com.kidgamer0022.supernova.model.ClipType.AUDIO,
+                    mediaUri = downloaded.uriString,
+                    colorHex = track.accentColorHex,
+                    startTimeMs = playbackEngine.currentTimeMs.value,
+                    durationMs = downloaded.durationMs.coerceIn(3000L, 600_000L),
+                    volume = 0.95f
+                )
+                onAddLayerClipConfirmed(clip)
+                _undoToastMessage.value = "Saved '${track.title}' to device & added to timeline"
+                onSuccessImported()
+            } finally {
+                _isNewgroundsLoading.value = false
+                _newgroundsDownloadingProgress.value = _newgroundsDownloadingProgress.value - cleanId
+            }
+        }
+    }
+
     fun searchNewgroundsAudio(query: String = "") {
         if (_isNewgroundsLoading.value) return
         viewModelScope.launch {
@@ -3438,7 +3501,10 @@ class EditorViewModel(
         }
         viewModelScope.launch {
             val localUri = _downloadedNewgroundsUris.value[track.id]
-            val targetUrl = localUri ?: track.audioUrl ?: newgroundsClient.resolveAudioStreamUrl(track.listenUrl).getOrElse { err ->
+            val targetUrl = localUri ?: track.audioUrl ?: newgroundsClient.resolveAudioStreamUrl(
+                listenUrl = track.listenUrl,
+                context = context.applicationContext
+            ).getOrElse { err ->
                 _newgroundsError.value = err.message ?: "Could not preview '${track.title}'."
                 _undoToastMessage.value = "Newgrounds preview failed"
                 return@launch

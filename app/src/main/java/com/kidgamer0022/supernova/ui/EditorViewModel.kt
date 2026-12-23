@@ -20,6 +20,8 @@ import com.kidgamer0022.supernova.data.remote.GiphyClient
 import com.kidgamer0022.supernova.data.remote.GiphyMediaItem
 import com.kidgamer0022.supernova.data.remote.NewgroundsAudioClient
 import com.kidgamer0022.supernova.data.remote.NewgroundsTrack
+import com.kidgamer0022.supernova.data.remote.ElevenLabsAudioAsset
+import com.kidgamer0022.supernova.engine.AiGeneratedImageAsset
 import com.kidgamer0022.supernova.engine.AiVideoToolsManager
 import com.kidgamer0022.supernova.engine.AudioExtractor
 import com.kidgamer0022.supernova.engine.AudioSynthesizerEngine
@@ -27,6 +29,9 @@ import com.kidgamer0022.supernova.engine.AutoBackgroundRemover
 import com.kidgamer0022.supernova.engine.CameraTracker
 import com.kidgamer0022.supernova.engine.KeyframeEvaluator
 import com.kidgamer0022.supernova.engine.PlaybackEngine
+import com.kidgamer0022.supernova.engine.SeamlessLoopMode
+import com.kidgamer0022.supernova.model.ClipType
+import com.kidgamer0022.supernova.model.TransitionType
 import com.kidgamer0022.supernova.engine.RecordedVoiceOver
 import com.kidgamer0022.supernova.engine.VideoExporter
 import com.kidgamer0022.supernova.engine.VoiceOverRecorderEngine
@@ -630,13 +635,15 @@ class EditorViewModel(
         title: String,
         ratio: AspectRatio = StudioSettingsManager.settings.value.defaultAspectRatio,
         frameRate: FrameRate = StudioSettingsManager.settings.value.defaultFrameRate,
-        resolution: ExportResolution = StudioSettingsManager.settings.value.defaultExportResolution
+        resolution: ExportResolution = StudioSettingsManager.settings.value.defaultExportResolution,
+        previewBgColorHex: Long? = null
     ) {
         val newProj = Project(
             title = title,
             aspectRatio = ratio,
             frameRate = frameRate,
             resolution = resolution,
+            previewBgColorHex = previewBgColorHex,
             durationMs = 10_000L,
             tracks = listOf(
                 Track(
@@ -1474,8 +1481,153 @@ class EditorViewModel(
             panDeltaX = if (lockPosition) 0f else panX,
             panDeltaY = if (lockPosition) 0f else panY,
             zoomFactor = zoom,
-            rotationDelta = rot
+            rotationDelta = rot,
+            snapToCenter = _isMagneticSnapEnabled.value
         )
+    }
+
+    fun updatePreviewBackgroundColor(colorHex: Long?) {
+        val updated = currentProject.value.copy(previewBgColorHex = colorHex)
+        repository.updateCurrentProject(updated, actionDescription = "Change Background Color")
+        _undoToastMessage.value = if (colorHex == null) "Backdrop: Transparency Checker" else "Updated canvas background color"
+        syncCurrentProjectToCloud()
+    }
+
+    fun applyEffectsAndGradingToClip(
+        clipId: String,
+        effects: List<VideoEffect>,
+        grading: ColorGradingSettings? = null
+    ) {
+        repository.updateClip(clipId, "Apply Effects Chain") { clip ->
+            clip.copy(
+                effects = effects,
+                colorGrading = grading ?: clip.colorGrading
+            )
+        }
+        _undoToastMessage.value = "Applied ${effects.size} effect(s)"
+        syncCurrentProjectToCloud()
+    }
+
+    fun replaceKeyframesOnClip(
+        clipId: String,
+        property: AnimatableProperty,
+        keyframes: List<Keyframe>
+    ) {
+        repository.updateClip(clipId, "Bake ${property.displayName} Keyframes") { clip ->
+            val updatedTracks = clip.keyframeTracks.toMutableMap()
+            updatedTracks[property] = KeyframeTrack(property = property, keyframes = keyframes.sortedBy { it.timeMs })
+            clip.copy(keyframeTracks = updatedTracks)
+        }
+        _undoToastMessage.value = "Baked ${keyframes.size} ${property.displayName} keyframes"
+        syncCurrentProjectToCloud()
+    }
+
+    fun applyClipSpeedById(clipId: String, speed: Float) {
+        val clip = currentProject.value.findClip(clipId) ?: return
+        repository.updateClipSpeed(clipId, speed.coerceIn(0.1f, 8.0f), clip.preserveAudioPitch, clip.isReversed, true)
+        playbackEngine.setDuration(currentProject.value.durationMs)
+        _undoToastMessage.value = "Applied speed curve (${String.format(java.util.Locale.US, "%.2fx", speed)} avg)"
+        syncCurrentProjectToCloud()
+    }
+
+    fun applySeamlessLoop(clipId: String, mode: SeamlessLoopMode, crossfadeMs: Long) {
+        val clip = currentProject.value.findClip(clipId) ?: return
+        when (mode) {
+            SeamlessLoopMode.PING_PONG -> {
+                val mirror = clip.copy(
+                    id = UUID.randomUUID().toString(),
+                    title = "${clip.title} (Rev Loop)",
+                    startTimeMs = clip.endTimeMs,
+                    isReversed = !clip.isReversed
+                )
+                repository.addClipToTrack(clip.trackId, mirror)
+            }
+            SeamlessLoopMode.CROSSFADE -> {
+                val safeFade = crossfadeMs.coerceIn(150L, (clip.durationMs / 2L).coerceAtLeast(150L))
+                val nextStart = (clip.endTimeMs - safeFade).coerceAtLeast(clip.startTimeMs + 250L)
+                val nextLoop = clip.copy(
+                    id = UUID.randomUUID().toString(),
+                    title = "${clip.title} (Loop)",
+                    startTimeMs = nextStart,
+                    inTransition = ClipTransition(TransitionType.CROSS_FADE, safeFade)
+                )
+                repository.addClipToTrack(clip.trackId, nextLoop)
+            }
+            SeamlessLoopMode.HARD_TRIM -> {
+                val nextLoop = clip.copy(
+                    id = UUID.randomUUID().toString(),
+                    title = "${clip.title} (Loop)",
+                    startTimeMs = clip.endTimeMs,
+                    inTransition = null
+                )
+                repository.addClipToTrack(clip.trackId, nextLoop)
+            }
+        }
+        playbackEngine.setDuration(currentProject.value.durationMs)
+        _undoToastMessage.value = "Created ${mode.label} loop"
+        syncCurrentProjectToCloud()
+    }
+
+    fun copyMotionKeyframes(fromClipId: String, toClipId: String) {
+        val source = currentProject.value.findClip(fromClipId) ?: return
+        if (fromClipId == toClipId) return
+        val motionProps = setOf(
+            AnimatableProperty.POSITION_X,
+            AnimatableProperty.POSITION_Y,
+            AnimatableProperty.SCALE,
+            AnimatableProperty.SCALE_Y,
+            AnimatableProperty.ROTATION
+        )
+        val copied = source.keyframeTracks.filterKeys { it in motionProps }
+        repository.updateClip(toClipId, "Transfer Motion Keyframes") { target ->
+            target.copy(keyframeTracks = target.keyframeTracks + copied)
+        }
+        _undoToastMessage.value = "Transferred ${copied.size} motion track(s)"
+        syncCurrentProjectToCloud()
+    }
+
+    fun snapClipStartToTime(clipId: String, newStartMs: Long) {
+        val safeStart = newStartMs.coerceAtLeast(0L)
+        repository.updateClip(clipId, "Snap Clip to Beat") { clip ->
+            clip.copy(startTimeMs = safeStart)
+        }
+        playbackEngine.setDuration(currentProject.value.durationMs)
+        _undoToastMessage.value = "Aligned clip to ${safeStart}ms"
+        syncCurrentProjectToCloud()
+    }
+
+    fun addGeneratedAudioClip(asset: ElevenLabsAudioAsset, isSfx: Boolean) {
+        val proj = currentProject.value
+        val audioTrackId = proj.tracks.firstOrNull { it.type == TrackType.AUDIO }?.id ?: ""
+        val estimatedDurMs = if (isSfx) 3200L else 5000L
+        val clip = ClipItem(
+            trackId = audioTrackId,
+            title = asset.title.take(28),
+            type = ClipType.AUDIO,
+            mediaUri = asset.uriString,
+            colorHex = if (isSfx) 0xFF7C4DFF else 0xFF00BFA5,
+            startTimeMs = playbackEngine.currentTimeMs.value,
+            durationMs = estimatedDurMs,
+            volume = 1.0f
+        )
+        addClip(clip)
+        _undoToastMessage.value = if (isSfx) "Added AI SFX to timeline" else "Added ElevenLabs voiceover"
+    }
+
+    fun addGeneratedImageClip(asset: AiGeneratedImageAsset, title: String) {
+        val proj = currentProject.value
+        val videoTrackId = proj.tracks.firstOrNull { it.type == TrackType.MAIN_VIDEO }?.id ?: ""
+        val clip = ClipItem(
+            trackId = videoTrackId,
+            title = title.ifBlank { asset.prompt.take(22) },
+            type = ClipType.VIDEO_SAMPLE,
+            mediaUri = asset.uriString,
+            colorHex = 0xFF1A2233,
+            startTimeMs = playbackEngine.currentTimeMs.value,
+            durationMs = 4000L
+        )
+        addClip(clip)
+        _undoToastMessage.value = "Added AI image to timeline"
     }
 
     fun updatePropertyValue(property: AnimatableProperty, newValue: Float) {

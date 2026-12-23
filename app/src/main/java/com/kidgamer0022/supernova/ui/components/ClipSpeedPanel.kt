@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -119,6 +120,7 @@ fun ClipSpeedPanel(
     onApplySpeed: (speed: Float, preserveAudioPitch: Boolean, isReversed: Boolean, adjustDuration: Boolean) -> Unit,
     onApplySpeedRamp: (List<SpeedRampPoint>) -> Unit = {},
     onUpdateClipTiming: (Long, Long) -> Unit = { _, _ -> },
+    onOpenSpeedCurvesAndLoop: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = studioPalette()
@@ -241,6 +243,25 @@ fun ClipSpeedPanel(
                         fontSize = 10.sp
                     )
                 }
+            }
+        }
+
+        if (onOpenSpeedCurvesAndLoop != null) {
+            OutlinedButton(
+                onClick = onOpenSpeedCurvesAndLoop,
+                border = BorderStroke(1.dp, palette.accentPrimary.copy(alpha = 0.75f)),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("speed_open_curves_loop_button")
+            ) {
+                Text(
+                    text = "Time Remap Curves & Seamless Loop",
+                    color = palette.accentPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp
+                )
             }
         }
 

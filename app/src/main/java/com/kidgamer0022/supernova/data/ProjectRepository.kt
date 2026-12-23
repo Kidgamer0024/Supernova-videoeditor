@@ -922,12 +922,20 @@ class ProjectRepository(
         panDeltaX: Float,
         panDeltaY: Float,
         zoomFactor: Float,
-        rotationDelta: Float
+        rotationDelta: Float,
+        snapToCenter: Boolean = false
     ) {
         updateClip(clipId, "Transform Clip", coalesceIntervalMs = 200L, deferPersistence = true) { clip ->
             val current = KeyframeEvaluator.evaluateClipTransform(clip, playheadTimeMs)
-            val newPosX = AnimatableProperty.POSITION_X.sanitizeValue(current.positionX + panDeltaX)
-            val newPosY = AnimatableProperty.POSITION_Y.sanitizeValue(current.positionY + panDeltaY)
+            val rawPosX = AnimatableProperty.POSITION_X.sanitizeValue(current.positionX + panDeltaX)
+            val rawPosY = AnimatableProperty.POSITION_Y.sanitizeValue(current.positionY + panDeltaY)
+            val snapped = com.kidgamer0022.supernova.engine.CanvasSnapHelper.snapToCenter(
+                candidateX = rawPosX,
+                candidateY = rawPosY,
+                enabled = snapToCenter && (panDeltaX != 0f || panDeltaY != 0f)
+            )
+            val newPosX = snapped.x
+            val newPosY = snapped.y
             val newScaleX = AnimatableProperty.SCALE.sanitizeValue(current.scaleX * zoomFactor)
             val newScaleY = AnimatableProperty.SCALE_Y.sanitizeValue(current.scaleY * zoomFactor)
             val newRot = AnimatableProperty.ROTATION.sanitizeValue(current.rotation + rotationDelta)

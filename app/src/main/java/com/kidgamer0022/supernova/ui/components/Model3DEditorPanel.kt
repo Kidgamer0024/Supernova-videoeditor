@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddBox
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Diamond
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Image
@@ -85,6 +86,7 @@ fun Model3DEditorPanel(
     onUpdateKeyframeProperty: (AnimatableProperty, Float) -> Unit,
     onToggleKeyframeProperty: (AnimatableProperty) -> Unit,
     onOpenAdd3DModal: () -> Unit,
+    onCreate3DClip: ((ClipItem) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -168,7 +170,7 @@ fun Model3DEditorPanel(
                 Button(
                     onClick = onOpenAdd3DModal,
                     colors = ButtonDefaults.buttonColors(containerColor = palette.accentPrimary, contentColor = palette.onAccentPrimary),
-                    modifier = Modifier.testTag("studio_3d_create_button")
+                    modifier = Modifier.height(48.dp).testTag("studio_3d_create_button")
                 ) {
                     Icon(Icons.Default.AddBox, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.size(6.dp))

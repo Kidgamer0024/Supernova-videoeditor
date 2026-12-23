@@ -157,126 +157,222 @@ object Mesh3DParser {
         return normalizeMesh(Mesh3DData(verts, faces, name))
     }
 
+    fun parseGlbFile(file: java.io.File, name: String = "Imported GLB"): Mesh3DData {
+        if (!file.exists() || file.length() < 20L) {
+            throw IllegalArgumentException("Invalid GLB file")
+        }
+        val bytes = file.readBytes()
+        return parseGlb(bytes, name)
+    }
+
     fun parseGlb(bytes: ByteArray, name: String = "Imported GLB"): Mesh3DData {
         if (bytes.size < 20) throw IllegalArgumentException("Invalid GLB header")
         val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         val magic = buf.int
         if (magic != 0x46546C67) throw IllegalArgumentException("File is not a binary glTF (.glb)")
         buf.int // version
-        val totalLen = buf.int
+        val rawTotalLen = buf.int
+        val totalLen = if (rawTotalLen in 20..bytes.size) rawTotalLen else bytes.size
 
         var jsonText: String? = null
-        var binChunk: ByteArray? = null
+        var binOffset = -1
+        var binLength = 0
 
-        while (buf.position() + 8 <= bytes.size && buf.position() < totalLen) {
+        while (buf.position() + 8 <= totalLen) {
             val chunkLen = buf.int
             val chunkType = buf.int
-            if (chunkLen < 0 || buf.position() + chunkLen > bytes.size) break
-            val chunkData = ByteArray(chunkLen)
-            buf.get(chunkData)
+            val dataStart = buf.position()
+            if (chunkLen < 0 || dataStart.toLong() + chunkLen.toLong() > bytes.size.toLong()) break
             if (chunkType == 0x4E4F534A) { // "JSON"
-                jsonText = chunkData.decodeToString()
+                jsonText = String(bytes, dataStart, chunkLen, Charsets.UTF_8)
             } else if (chunkType == 0x004E4942) { // "BIN\0"
-                binChunk = chunkData
+                binOffset = dataStart
+                binLength = chunkLen
             }
+            buf.position(dataStart + chunkLen)
         }
 
         val jsonStr = jsonText ?: throw IllegalArgumentException("GLB missing JSON chunk")
-        return parseGltfInternal(JSONObject(jsonStr), binChunk, name)
+        val binView = if (binOffset >= 0 && binLength > 0) {
+            ByteBuffer.wrap(bytes, binOffset, binLength).slice().order(ByteOrder.LITTLE_ENDIAN)
+        } else {
+            null
+        }
+        return parseGltfInternal(JSONObject(jsonStr), binView, name)
     }
 
     fun parseGltf(jsonContent: String, name: String = "Imported GLTF"): Mesh3DData {
         val root = JSONObject(jsonContent)
         val buffers = root.optJSONArray("buffers")
-        var binData: ByteArray? = null
+        var binView: ByteBuffer? = null
         if (buffers != null && buffers.length() > 0) {
             val uri = buffers.getJSONObject(0).optString("uri", "")
             if (uri.startsWith("data:") && uri.contains(";base64,")) {
                 val b64 = uri.substringAfter(";base64,")
-                binData = Base64.decode(b64, Base64.DEFAULT)
+                val decoded = Base64.decode(b64, Base64.DEFAULT)
+                binView = ByteBuffer.wrap(decoded).order(ByteOrder.LITTLE_ENDIAN)
             }
         }
-        return parseGltfInternal(root, binData, name)
+        return parseGltfInternal(root, binView, name)
     }
 
-    private fun parseGltfInternal(root: JSONObject, binChunk: ByteArray?, name: String): Mesh3DData {
+    private fun parseGltfInternal(root: JSONObject, binChunk: ByteBuffer?, name: String): Mesh3DData {
         val meshes = root.optJSONArray("meshes")
             ?: throw IllegalArgumentException("glTF contains no meshes")
         val accessors = root.optJSONArray("accessors")
             ?: throw IllegalArgumentException("glTF missing accessors")
         val bufferViews = root.optJSONArray("bufferViews")
             ?: throw IllegalArgumentException("glTF missing bufferViews")
-        val buffer = binChunk
+        val buffer = binChunk?.order(ByteOrder.LITTLE_ENDIAN)
             ?: throw IllegalArgumentException("glTF external binary .bin buffers are not embedded; export as .glb or embedded .gltf")
+        val bufLimit = buffer.limit()
+
+        // First pass: estimate total triangles so large Tripo/AI models are sampled uniformly across the whole shape
+        var totalTriangles = 0L
+        var sawDracoOrMeshopt = false
+        for (mIdx in 0 until meshes.length()) {
+            val prims = meshes.getJSONObject(mIdx).optJSONArray("primitives") ?: continue
+            for (pIdx in 0 until prims.length()) {
+                val prim = prims.getJSONObject(pIdx)
+                val exts = prim.optJSONObject("extensions")
+                if (exts != null && (exts.has("KHR_draco_mesh_compression") || exts.has("EXT_meshopt_compression"))) {
+                    sawDracoOrMeshopt = true
+                }
+                val attrs = prim.optJSONObject("attributes") ?: continue
+                val posAccIdx = attrs.optInt("POSITION", -1)
+                if (posAccIdx !in 0 until accessors.length()) continue
+                val mode = prim.optInt("mode", 4)
+                if (mode != 4) continue // TRIANGLES
+                val idxAccIdx = prim.optInt("indices", -1)
+                totalTriangles += if (idxAccIdx in 0 until accessors.length()) {
+                    accessors.getJSONObject(idxAccIdx).optInt("count", 0) / 3L
+                } else {
+                    accessors.getJSONObject(posAccIdx).optInt("count", 0) / 3L
+                }
+            }
+        }
+        if (totalTriangles <= 0L && sawDracoOrMeshopt) {
+            throw IllegalArgumentException("This GLB uses Draco/meshopt compression, which is not yet supported.")
+        }
+
+        val sampleStep = if (totalTriangles > MAX_FACES.toLong()) {
+            ((totalTriangles + MAX_FACES.toLong() - 1L) / MAX_FACES.toLong()).toInt().coerceAtLeast(1)
+        } else {
+            1
+        }
 
         val allVerts = ArrayList<Vec3>()
         val allFaces = ArrayList<Face3D>()
 
         for (mIdx in 0 until meshes.length()) {
+            if (allFaces.size >= MAX_FACES) break
             val prims = meshes.getJSONObject(mIdx).optJSONArray("primitives") ?: continue
             for (pIdx in 0 until prims.length()) {
+                if (allFaces.size >= MAX_FACES) break
                 val prim = prims.getJSONObject(pIdx)
+                val mode = prim.optInt("mode", 4)
+                if (mode != 4) continue
                 val attrs = prim.optJSONObject("attributes") ?: continue
                 val posAccIdx = attrs.optInt("POSITION", -1)
-                if (posAccIdx < 0) continue
+                if (posAccIdx !in 0 until accessors.length()) continue
 
                 val posAccessor = accessors.getJSONObject(posAccIdx)
-                val posView = bufferViews.getJSONObject(posAccessor.getInt("bufferView"))
-                val posOffset = posView.optInt("byteOffset", 0) + posAccessor.optInt("byteOffset", 0)
-                val posCount = posAccessor.getInt("count")
-                val stride = posView.optInt("byteStride", 12).coerceAtLeast(12)
+                val posViewIdx = posAccessor.optInt("bufferView", -1)
+                if (posViewIdx !in 0 until bufferViews.length()) continue
+                val posView = bufferViews.getJSONObject(posViewIdx)
+                val posOffset = posView.optInt("byteOffset", 0).toLong() + posAccessor.optInt("byteOffset", 0).toLong()
+                val posCount = posAccessor.optInt("count", 0)
+                val stride = posView.optInt("byteStride", 12).coerceAtLeast(12).toLong()
+                if (posOffset < 0L || posCount <= 0) continue
 
+                val remap = if (sampleStep > 1 || posCount > 60000) HashMap<Int, Int>() else null
                 val baseVertIndex = allVerts.size
-                val bb = ByteBuffer.wrap(buffer).order(ByteOrder.LITTLE_ENDIAN)
-                for (v in 0 until posCount) {
-                    val off = posOffset + v * stride
-                    if (off + 12 > buffer.size) break
-                    val x = bb.getFloat(off)
-                    val y = bb.getFloat(off + 4)
-                    val z = bb.getFloat(off + 8)
-                    allVerts.add(Vec3(x, -y, z))
+
+                fun emitVertex(localIdx: Int): Int {
+                    if (localIdx !in 0 until posCount) return -1
+                    val off = posOffset + localIdx.toLong() * stride
+                    if (off < 0L || off + 12L > bufLimit.toLong()) return -1
+                    if (remap != null) {
+                        val existing = remap[localIdx]
+                        if (existing != null) return existing
+                        val iOff = off.toInt()
+                        val idx = allVerts.size
+                        allVerts.add(Vec3(buffer.getFloat(iOff), -buffer.getFloat(iOff + 4), buffer.getFloat(iOff + 8)))
+                        remap[localIdx] = idx
+                        return idx
+                    }
+                    return baseVertIndex + localIdx
+                }
+
+                if (remap == null) {
+                    for (v in 0 until posCount) {
+                        val off = posOffset + v.toLong() * stride
+                        if (off + 12L > bufLimit.toLong()) break
+                        val iOff = off.toInt()
+                        allVerts.add(Vec3(buffer.getFloat(iOff), -buffer.getFloat(iOff + 4), buffer.getFloat(iOff + 8)))
+                    }
                 }
 
                 val idxAccIdx = prim.optInt("indices", -1)
-                if (idxAccIdx >= 0) {
+                if (idxAccIdx in 0 until accessors.length()) {
                     val idxAccessor = accessors.getJSONObject(idxAccIdx)
-                    val idxView = bufferViews.getJSONObject(idxAccessor.getInt("bufferView"))
-                    val idxOffset = idxView.optInt("byteOffset", 0) + idxAccessor.optInt("byteOffset", 0)
-                    val idxCount = idxAccessor.getInt("count")
-                    val compType = idxAccessor.getInt("componentType")
+                    val idxViewIdx = idxAccessor.optInt("bufferView", -1)
+                    if (idxViewIdx !in 0 until bufferViews.length()) continue
+                    val idxView = bufferViews.getJSONObject(idxViewIdx)
+                    val idxOffset = idxView.optInt("byteOffset", 0).toLong() + idxAccessor.optInt("byteOffset", 0).toLong()
+                    val idxCount = idxAccessor.optInt("count", 0)
+                    val compType = idxAccessor.optInt("componentType")
+                    val triCount = idxCount / 3
 
-                    val rawIndices = ArrayList<Int>(idxCount)
-                    for (i in 0 until idxCount) {
-                        val parsedIdx = when (compType) {
-                            5121 -> if (idxOffset + i < buffer.size) (buffer[idxOffset + i].toInt() and 0xFF) else 0
-                            5123 -> if (idxOffset + i * 2 + 2 <= buffer.size) (bb.getShort(idxOffset + i * 2).toInt() and 0xFFFF) else 0
-                            5125 -> if (idxOffset + i * 4 + 4 <= buffer.size) bb.getInt(idxOffset + i * 4) else 0
-                            else -> 0
+                    fun readIndex(indexPos: Int): Int {
+                        return when (compType) {
+                            5121 -> {
+                                val p = idxOffset + indexPos.toLong()
+                                if (p in 0L until bufLimit.toLong()) buffer.get(p.toInt()).toInt() and 0xFF else -1
+                            }
+                            5123 -> {
+                                val p = idxOffset + indexPos.toLong() * 2L
+                                if (p >= 0L && p + 2L <= bufLimit.toLong()) buffer.getShort(p.toInt()).toInt() and 0xFFFF else -1
+                            }
+                            5125 -> {
+                                val p = idxOffset + indexPos.toLong() * 4L
+                                if (p >= 0L && p + 4L <= bufLimit.toLong()) buffer.getInt(p.toInt()) else -1
+                            }
+                            else -> -1
                         }
-                        rawIndices.add(baseVertIndex + parsedIdx)
                     }
-                    var t = 0
-                    while (t + 2 < rawIndices.size && allFaces.size < MAX_FACES) {
-                        val i0 = rawIndices[t]
-                        val i1 = rawIndices[t + 1]
-                        val i2 = rawIndices[t + 2]
-                        if (i0 in allVerts.indices && i1 in allVerts.indices && i2 in allVerts.indices) {
-                            allFaces.add(Face3D(i0, i1, i2))
+
+                    var tri = 0
+                    while (tri < triCount && allFaces.size < MAX_FACES) {
+                        val base = tri * 3
+                        val v0 = emitVertex(readIndex(base))
+                        val v1 = emitVertex(readIndex(base + 1))
+                        val v2 = emitVertex(readIndex(base + 2))
+                        if (v0 in allVerts.indices && v1 in allVerts.indices && v2 in allVerts.indices) {
+                            allFaces.add(Face3D(v0, v1, v2))
                         }
-                        t += 3
+                        tri += sampleStep
                     }
                 } else {
-                    var t = 0
-                    while (t + 2 < posCount && allFaces.size < MAX_FACES) {
-                        allFaces.add(Face3D(baseVertIndex + t, baseVertIndex + t + 1, baseVertIndex + t + 2))
-                        t += 3
+                    val triCount = posCount / 3
+                    var tri = 0
+                    while (tri < triCount && allFaces.size < MAX_FACES) {
+                        val base = tri * 3
+                        val v0 = emitVertex(base)
+                        val v1 = emitVertex(base + 1)
+                        val v2 = emitVertex(base + 2)
+                        if (v0 in allVerts.indices && v1 in allVerts.indices && v2 in allVerts.indices) {
+                            allFaces.add(Face3D(v0, v1, v2))
+                        }
+                        tri += sampleStep
                     }
                 }
             }
         }
 
         if (allVerts.isEmpty() || allFaces.isEmpty()) {
-            throw IllegalArgumentException("glTF contains no renderable triangle geometry")
+            val hint = if (sawDracoOrMeshopt) " (Draco/meshopt compression is not supported)" else ""
+            throw IllegalArgumentException("glTF contains no renderable triangle geometry$hint")
         }
         return normalizeMesh(Mesh3DData(allVerts, allFaces, name))
     }

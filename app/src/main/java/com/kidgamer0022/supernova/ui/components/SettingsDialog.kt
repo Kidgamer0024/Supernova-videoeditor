@@ -15,6 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Settings
@@ -51,6 +52,7 @@ fun SettingsDialog(
     onOpenThemePicker: () -> Unit,
     onOpenVideoLibrary: (() -> Unit)? = null,
     onAddVideoToLibrary: (() -> Unit)? = null,
+    onOpenAiAssistant: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val palette = studioPalette()
@@ -131,6 +133,34 @@ fun SettingsDialog(
                     onOpenVideoLibrary = onOpenVideoLibrary,
                     onAddVideoToLibrary = onAddVideoToLibrary,
                     footerExtra = {
+                        if (onOpenAiAssistant != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    onDismiss()
+                                    onOpenAiAssistant()
+                                },
+                                border = BorderStroke(1.dp, palette.accentPrimary.copy(alpha = 0.6f)),
+                                shape = uiConfig.buttonShape,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(uiConfig.scaledDp(48f))
+                                    .testTag("settings_ai_assistant_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AutoAwesome,
+                                    contentDescription = "AI Project Assistant",
+                                    tint = palette.accentPrimary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "AI Project Assistant",
+                                    color = palette.accentPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)

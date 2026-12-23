@@ -223,7 +223,8 @@ fun AddLayerDialog(
     onSearchGiphyStickers: (String) -> Unit = {},
     onSearchGiphyGifs: (String) -> Unit = {},
     onSelectGiphyMedia: (GiphyMediaItem) -> Unit = {},
-    onAddClipsBatch: ((List<ClipItem>) -> Unit)? = null
+    onAddClipsBatch: ((List<ClipItem>) -> Unit)? = null,
+    onOpenAiImage: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -909,6 +910,17 @@ fun AddLayerDialog(
                                 }
                             }
                         )
+                        if (onOpenAiImage != null) {
+                            RightRailActionButton(
+                                tag = "right_rail_ai_image",
+                                icon = Icons.Default.AutoAwesome,
+                                label = "AI Image",
+                                onClick = {
+                                    onDismiss()
+                                    onOpenAiImage()
+                                }
+                            )
+                        }
                         RightRailActionButton(
                             tag = "right_rail_camera",
                             icon = Icons.Default.Videocam,

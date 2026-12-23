@@ -10,6 +10,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -137,7 +139,10 @@ fun EffectLibraryDialog(
     clipDurationMs: Long = 5000L,
     clipPlayheadOffsetMs: Long = 0L,
     onMoveEffectOrder: ((String, Boolean) -> Unit)? = null,
-    onMoveEffectWindow: ((String, Long, Long?) -> Unit)? = null
+    onMoveEffectWindow: ((String, Long, Long?) -> Unit)? = null,
+    onOpenVfxLab: (() -> Unit)? = null,
+    onOpenNodeCompositor: (() -> Unit)? = null,
+    onOpenAiEffect: (() -> Unit)? = null
 ) {
     val palette = studioPalette()
     val uiConfig = studioUiConfig()
@@ -250,6 +255,87 @@ fun EffectLibraryDialog(
                             contentDescription = "Close Effects Library",
                             tint = palette.textSecondary
                         )
+                    }
+                }
+
+                if (onOpenVfxLab != null || onOpenNodeCompositor != null || onOpenAiEffect != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(palette.surface)
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (onOpenVfxLab != null) {
+                            Surface(
+                                color = palette.cardBg,
+                                shape = uiConfig.chipShape,
+                                border = BorderStroke(1.dp, palette.accentPrimary.copy(alpha = 0.7f)),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(uiConfig.chipShape)
+                                    .clickable {
+                                        onDismiss()
+                                        onOpenVfxLab()
+                                    }
+                                    .testTag("fx_open_vfx_lab_button")
+                            ) {
+                                Text(
+                                    text = "VFX Lab (Key/Flow/Depth)",
+                                    color = palette.accentPrimary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                )
+                            }
+                        }
+                        if (onOpenNodeCompositor != null) {
+                            Surface(
+                                color = palette.cardBg,
+                                shape = uiConfig.chipShape,
+                                border = BorderStroke(1.dp, palette.accentPrimary.copy(alpha = 0.7f)),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(uiConfig.chipShape)
+                                    .clickable {
+                                        onDismiss()
+                                        onOpenNodeCompositor()
+                                    }
+                                    .testTag("fx_open_node_compositor_button")
+                            ) {
+                                Text(
+                                    text = "Nodes & Chains",
+                                    color = palette.accentPrimary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                )
+                            }
+                        }
+                        if (onOpenAiEffect != null) {
+                            Surface(
+                                color = palette.accentContainer.copy(alpha = 0.75f),
+                                shape = uiConfig.chipShape,
+                                border = BorderStroke(1.dp, palette.accentSecondary),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(uiConfig.chipShape)
+                                    .clickable {
+                                        onDismiss()
+                                        onOpenAiEffect()
+                                    }
+                                    .testTag("fx_open_ai_effect_button")
+                            ) {
+                                Text(
+                                    text = "AI Effect",
+                                    color = palette.onAccentContainer,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                )
+                            }
+                        }
                     }
                 }
 

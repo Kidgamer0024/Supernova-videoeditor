@@ -200,6 +200,7 @@ fun VideoMonitorCanvas(
     var viewportZoom by remember { mutableFloatStateOf(1f) }
     var viewportPan by remember { mutableStateOf(Offset.Zero) }
     var isInspectZoomMode by remember { mutableStateOf(false) }
+    var isDraggingLayer by remember { mutableStateOf(false) }
 
     val resourceAssetIds = remember(project) {
         project.tracks
@@ -565,14 +566,27 @@ fun VideoMonitorCanvas(
                                             it.consume()
                                         }
                                     }
+                                    isDraggingLayer = selectedClipId != null && !isInspectZoomMode && (panChange != Offset.Zero)
                                 }
                             }
                         } while (!canceled && event.changes.any { it.pressed })
+                        isDraggingLayer = false
                     }
                 }
                 .testTag("video_monitor_viewport")
         ) {
-            // 0. Cached transparency checkerboard & safety margins behind GL & Compose layers
+            // 0. Custom solid background color OR cached transparency checkerboard & safety margins
+            val customBgColorHex = project.previewBgColorHex
+            val draggedClipTransform = if (isDraggingLayer && selectedClipId != null) {
+                project.findClip(selectedClipId)?.let { clip ->
+                    KeyframeEvaluator.evaluateClipTransform(clip, currentTimeMsProvider())
+                }
+            } else null
+            val showCenterSnapX = isDraggingLayer && draggedClipTransform != null &&
+                abs(draggedClipTransform.positionX) <= 1.5f
+            val showCenterSnapY = isDraggingLayer && draggedClipTransform != null &&
+                abs(draggedClipTransform.positionY) <= 1.5f
+
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -599,8 +613,12 @@ fun VideoMonitorCanvas(
                             }
                         }
                         onDrawBehind {
-                            drawRect(color = Color(0xFF0A0A0A))
-                            drawPath(lightCheckerPath, color = Color(0xFF141414))
+                            if (customBgColorHex != null) {
+                                drawRect(color = Color(customBgColorHex))
+                            } else {
+                                drawRect(color = Color(0xFF0A0A0A))
+                                drawPath(lightCheckerPath, color = Color(0xFF141414))
+                            }
                             drawRect(
                                 color = Color(0x15FFFFFF),
                                 topLeft = Offset(canvasW * 0.05f, canvasH * 0.05f),
@@ -613,6 +631,22 @@ fun VideoMonitorCanvas(
                                 size = Size(canvasW * 0.80f, canvasH * 0.80f),
                                 style = Stroke(width = 1f)
                             )
+                            if (showCenterSnapX) {
+                                drawLine(
+                                    color = Color(0xFF00E5FF),
+                                    start = Offset(canvasW / 2f, 0f),
+                                    end = Offset(canvasW / 2f, canvasH),
+                                    strokeWidth = 2.5f
+                                )
+                            }
+                            if (showCenterSnapY) {
+                                drawLine(
+                                    color = Color(0xFFFF4FD8),
+                                    start = Offset(0f, canvasH / 2f),
+                                    end = Offset(canvasW, canvasH / 2f),
+                                    strokeWidth = 2.5f
+                                )
+                            }
                         }
                     }
             )

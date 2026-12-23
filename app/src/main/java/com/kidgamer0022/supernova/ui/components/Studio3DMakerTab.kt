@@ -39,6 +39,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.MovieCreation
 import androidx.compose.material.icons.filled.Pause
@@ -57,6 +58,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -66,8 +68,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -81,9 +86,14 @@ import com.kidgamer0022.supernova.data.DeviceMediaScanner
 import com.kidgamer0022.supernova.data.Saved3DCreation
 import com.kidgamer0022.supernova.data.Studio3DObjectStore
 import com.kidgamer0022.supernova.data.local.ProjectEntity
+import com.kidgamer0022.supernova.engine.ConstraintEvaluator3D
+import com.kidgamer0022.supernova.engine.ConstraintType3D
 import com.kidgamer0022.supernova.engine.Mesh3DParser
 import com.kidgamer0022.supernova.engine.Mesh3DRenderer.drawBlenderViewportEnvironment
 import com.kidgamer0022.supernova.engine.Mesh3DRenderer.drawModel3D
+import com.kidgamer0022.supernova.engine.ParticlePreset3D
+import com.kidgamer0022.supernova.engine.ParticleSimulator3D
+import com.kidgamer0022.supernova.engine.Studio3DProSettings
 import com.kidgamer0022.supernova.model.ClipItem
 import com.kidgamer0022.supernova.model.ClipType
 import com.kidgamer0022.supernova.model.Keyframe3DEntry
@@ -193,6 +203,17 @@ fun Studio3DMakerTab(
     var statusBanner by remember { mutableStateOf<String?>(null) }
     var showProjectPickerForInsert by remember { mutableStateOf(false) }
     var showAddObjectDialog by remember { mutableStateOf(false) }
+    var proSettings by remember { mutableStateOf(Studio3DProSettings()) }
+    var activePro3DTab by remember { mutableStateOf<Pro3DTab?>(null) }
+    var particleTimeSec by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(proSettings.particles.preset, proSettings.volumetricLightIntensity) {
+        if (proSettings.particles.preset == ParticlePreset3D.NONE) return@LaunchedEffect
+        while (isActive) {
+            delay(40L)
+            particleTimeSec += 0.04f
+        }
+    }
 
     LaunchedEffect(autoSpin) {
         if (autoSpin) isPlayingAnim = false
@@ -606,6 +627,7 @@ fun Studio3DMakerTab(
                 onSaveCreation = ::saveSceneToShelf,
                 onCreateProjectWithScene = ::launchProjectFromScene,
                 onInsertIntoProject = ::insertSceneIntoProject,
+                onOpenPro3DTool = { activePro3DTab = it },
                 modifier = Modifier
                     .width(toolboxWidth)
                     .fillMaxHeight()
@@ -774,22 +796,93 @@ fun Studio3DMakerTab(
                         .testTag("studio3d_viewport")
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
-                        drawBlenderViewportEnvironment(
-                            viewportSize = size.minDimension * 1.15f,
-                            cameraPitchDeg = evaluatedActiveConfig.rotationX,
-                            cameraYawDeg = evaluatedActiveConfig.rotationY,
-                            fovDegrees = evaluatedActiveConfig.fovDegrees
+                        // Environment backdrop gradient
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                listOf(
+                                    Color(proSettings.environment.topHex),
+                                    Color(proSettings.environment.bottomHex)
+                                )
+                            )
                         )
+                        if (proSettings.showGridFloor) {
+                            drawBlenderViewportEnvironment(
+                                viewportSize = size.minDimension * 1.15f,
+                                cameraPitchDeg = evaluatedActiveConfig.rotationX,
+                                cameraYawDeg = evaluatedActiveConfig.rotationY,
+                                fovDegrees = evaluatedActiveConfig.fovDegrees
+                            )
+                        }
+                        // Volumetric spotlight beam cone
+                        if (proSettings.volumetricLightIntensity > 0.02f) {
+                            val beamColor = Color(proSettings.volumetricLightColorHex)
+                            val rad = Math.toRadians(proSettings.volumetricBeamAngleDeg.toDouble())
+                            val spread = (size.minDimension * 0.42f * kotlin.math.tan(rad * 0.5).toFloat()).coerceAtLeast(48f)
+                            val apexX = size.width * 0.5f - (proSettings.volumetricBeamAngleDeg - 28f) * 2.2f
+                            val cone = Path().apply {
+                                moveTo(apexX, 0f)
+                                lineTo(size.width * 0.5f - spread, size.height)
+                                lineTo(size.width * 0.5f + spread, size.height)
+                                close()
+                            }
+                            drawPath(
+                                path = cone,
+                                brush = Brush.verticalGradient(
+                                    listOf(
+                                        beamColor.copy(alpha = (proSettings.volumetricLightIntensity * 0.42f).coerceIn(0f, 0.55f)),
+                                        beamColor.copy(alpha = 0f)
+                                    )
+                                )
+                            )
+                        }
                         translate(left = size.width / 2f, top = size.height / 2f) {
-                            renderedSceneObjects.forEach { (_, evalCfg, objMesh) ->
+                            val constraintTargetCfg = proSettings.constraintTargetId?.let { tid ->
+                                renderedSceneObjects.find { it.first.id == tid }?.second
+                            }
+                            renderedSceneObjects.forEach { (sceneObj, evalCfg, objMesh) ->
+                                val finalCfg = if (
+                                    sceneObj.id == activeObject.id &&
+                                    proSettings.constraintType != ConstraintType3D.NONE &&
+                                    constraintTargetCfg != null
+                                ) {
+                                    ConstraintEvaluator3D.applyConstraint(evalCfg, constraintTargetCfg, proSettings.constraintType)
+                                } else {
+                                    evalCfg
+                                }
                                 drawModel3D(
                                     mesh = objMesh,
-                                    config = evalCfg,
+                                    config = finalCfg,
                                     viewportSize = size.minDimension * 1.15f,
-                                    planeImageBitmap = evalCfg.imageUri?.let { textureCache[it] }
+                                    planeImageBitmap = finalCfg.imageUri?.let { textureCache[it] }
                                 )
                             }
+                            // Live 3D particles overlay
+                            if (proSettings.particles.preset != ParticlePreset3D.NONE) {
+                                val parts = ParticleSimulator3D.sample(proSettings.particles, particleTimeSec)
+                                val pScale = size.minDimension * 0.42f
+                                val baseCol = Color(proSettings.particles.colorHex)
+                                parts.forEach { p ->
+                                    drawCircle(
+                                        color = baseCol.copy(alpha = p.alpha),
+                                        radius = p.radius,
+                                        center = Offset(p.x * pScale, p.y * pScale)
+                                    )
+                                }
+                            }
                         }
+                    }
+
+                    // 3D Surface decal text badge overlay
+                    if (proSettings.decalText.isNotBlank()) {
+                        Text(
+                            text = proSettings.decalText,
+                            color = Color(proSettings.decalColorHex),
+                            fontSize = (16f * proSettings.decalScale).coerceIn(10f, 30f).sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .padding(top = (proSettings.decalOffsetY * 40f).coerceAtLeast(0f).dp)
+                        )
                     }
 
                     // Viewport overlay top-right pills (Play KF + Spin + Reset)
@@ -1141,6 +1234,43 @@ fun Studio3DMakerTab(
                     Text("Cancel", color = palette.textMuted)
                 }
             }
+        )
+    }
+
+    activePro3DTab?.let { toolTab ->
+        Studio3DProDialog(
+            activeObject = activeObject,
+            sceneObjects = sceneObjects,
+            settings = proSettings,
+            initialTab = toolTab,
+            singleTabMode = true,
+            onUpdateSettings = { updated -> proSettings = updated },
+            onApplyProceduralMesh = { key, meshName, _ ->
+                updateActiveObject { obj ->
+                    obj.copy(
+                        name = meshName.take(22),
+                        config = obj.config.copy(
+                            source = Model3DSource.IMPORTED_FILE,
+                            importedUri = key,
+                            importedFileName = meshName
+                        )
+                    )
+                }
+                statusBanner = "Applied procedural \"$meshName\""
+            },
+            onBakePhysicsKeyframes = { baked ->
+                updateActiveObject { obj -> obj.copy(keyframes = baked) }
+                if (baked.isNotEmpty()) {
+                    durationMs = baked.maxOf { it.timeMs }.coerceAtLeast(1000L)
+                    playheadMs = 0L
+                }
+                statusBanner = "Baked ${baked.size} physics keyframes"
+            },
+            onApplyTextureUri = { uri ->
+                updateActiveConfig { it.copy(imageUri = uri) }
+                statusBanner = "Applied AI texture to ${activeObject.name}"
+            },
+            onDismiss = { activePro3DTab = null }
         )
     }
 }

@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.Hd
 import androidx.compose.material.icons.filled.Link
@@ -54,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kidgamer0022.supernova.R
+import com.kidgamer0022.supernova.model.ClipType
 import com.kidgamer0022.supernova.ui.theme.studioPalette
 import com.kidgamer0022.supernova.ui.theme.studioUiConfig
 
@@ -77,6 +79,7 @@ enum class EditorDockOption(
     STICKERS("stickers"),
 
     // Clip-selected dock (when a clip is selected on the timeline) - standard tools first, AI tools last
+    CLIP_EDIT("clip_edit", clipSelectedOnly = true),
     LAYOUT("layout", clipSelectedOnly = true),
     SPLIT_PARTS("split_parts", clipSelectedOnly = true),
     CLIP_SPLIT("clip_split", clipSelectedOnly = true),
@@ -159,12 +162,24 @@ enum class EditorDockOption(
 
         fun forSelectionState(
             hasSelectedClip: Boolean,
-            isSimpleMode: Boolean = false
+            isSimpleMode: Boolean = false,
+            selectedClipType: ClipType? = null
         ): List<EditorDockOption> {
+            val supportsQuickEdit = hasSelectedClip && selectedClipType?.isQuickEditableRigOrGraphic() == true
             if (isSimpleMode) {
-                return if (hasSelectedClip) simpleClipSelectedOrder else simpleDefaultOrder
+                if (!hasSelectedClip) return simpleDefaultOrder
+                return if (supportsQuickEdit) {
+                    listOf(ADD, CLIP_EDIT) + simpleClipSelectedOrder.drop(1)
+                } else {
+                    simpleClipSelectedOrder
+                }
             }
-            return if (hasSelectedClip) standardClipSelectedOrder else standardDefaultOrder
+            if (!hasSelectedClip) return standardDefaultOrder
+            return if (supportsQuickEdit) {
+                listOf(ADD, CLIP_EDIT) + standardClipSelectedOrder.drop(1)
+            } else {
+                standardClipSelectedOrder
+            }
         }
     }
 }
@@ -172,6 +187,7 @@ enum class EditorDockOption(
 @Composable
 fun EditorBottomBar(
     hasSelectedClip: Boolean = false,
+    selectedClipType: ClipType? = null,
     isSelectedClipLinked: Boolean,
     isSelectedClipReversed: Boolean = false,
     isTransformActive: Boolean = false,
@@ -181,7 +197,11 @@ fun EditorBottomBar(
     onOptionClick: (EditorDockOption) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val options = EditorDockOption.forSelectionState(hasSelectedClip, isSimpleMode = isSimpleMode)
+    val options = EditorDockOption.forSelectionState(
+        hasSelectedClip = hasSelectedClip,
+        isSimpleMode = isSimpleMode,
+        selectedClipType = selectedClipType
+    )
     val palette = studioPalette()
     val dockBackground = palette.dockBg
     val dockIconSlate = palette.dockForeground.copy(alpha = 0.78f)
@@ -227,6 +247,16 @@ fun EditorBottomBar(
                                 icon = if (isSelectedClipLinked) Icons.Default.Link else Icons.Default.LinkOff,
                                 tint = linkTint,
                                 isActive = isSelectedClipLinked,
+                                onClick = { onOptionClick(option) }
+                            )
+                        }
+                        EditorDockOption.CLIP_EDIT -> {
+                            StandardDockItem(
+                                tag = option.tag,
+                                label = stringResource(R.string.dock_edit),
+                                icon = Icons.Default.Edit,
+                                tint = dockAccent,
+                                isActive = true,
                                 onClick = { onOptionClick(option) }
                             )
                         }

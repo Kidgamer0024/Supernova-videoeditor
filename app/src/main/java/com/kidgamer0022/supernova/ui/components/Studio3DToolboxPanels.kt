@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddToPhotos
 import androidx.compose.material.icons.filled.Animation
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.ColorLens
@@ -145,6 +146,7 @@ internal fun Studio3DSideToolbox(
     onSaveCreation: () -> Unit,
     onCreateProjectWithScene: () -> Unit,
     onInsertIntoProject: () -> Unit,
+    onOpenPro3DTool: ((Pro3DTab) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = studioPalette()
@@ -278,7 +280,8 @@ internal fun Studio3DSideToolbox(
                             onOpenAddObjectDialog = onOpenAddObjectDialog,
                             savedCreations = savedCreations,
                             onLoadCreation = onLoadCreation,
-                            onDeleteCreation = onDeleteCreation
+                            onDeleteCreation = onDeleteCreation,
+                            onOpenPro3DTool = onOpenPro3DTool
                         )
                     }
                     Studio3DToolTab.SOURCE -> {
@@ -293,7 +296,8 @@ internal fun Studio3DSideToolbox(
                             isImporting = isImporting,
                             importError = importError,
                             onImportModelFile = onImportModelFile,
-                            onPickImageTexture = onPickImageTexture
+                            onPickImageTexture = onPickImageTexture,
+                            onOpenPro3DTool = onOpenPro3DTool
                         )
                     }
                     Studio3DToolTab.TRANSFORM -> {
@@ -302,13 +306,15 @@ internal fun Studio3DSideToolbox(
                             dragMode = dragMode,
                             onSelectDragMode = onSelectDragMode,
                             onUpdateActiveConfig = onUpdateActiveConfig,
-                            onResetTransform = onResetTransform
+                            onResetTransform = onResetTransform,
+                            onOpenPro3DTool = onOpenPro3DTool
                         )
                     }
                     Studio3DToolTab.STYLE -> {
                         StyleToolboxSection(
                             config = config,
-                            onUpdateActiveConfig = onUpdateActiveConfig
+                            onUpdateActiveConfig = onUpdateActiveConfig,
+                            onOpenPro3DTool = onOpenPro3DTool
                         )
                     }
                     Studio3DToolTab.ANIMATE -> {
@@ -324,7 +330,8 @@ internal fun Studio3DSideToolbox(
                             onSelectEasing = onSelectEasing,
                             onAddOrUpdateKeyframe = onAddOrUpdateKeyframe,
                             onRemoveKeyframe = onRemoveKeyframe,
-                            onJumpToKeyframe = onJumpToKeyframe
+                            onJumpToKeyframe = onJumpToKeyframe,
+                            onOpenPro3DTool = onOpenPro3DTool
                         )
                     }
                     Studio3DToolTab.PROJECT -> {
@@ -337,7 +344,8 @@ internal fun Studio3DSideToolbox(
                             onCreateProjectWithScene = onCreateProjectWithScene,
                             onInsertIntoProject = onInsertIntoProject,
                             onLoadCreation = onLoadCreation,
-                            onDeleteCreation = onDeleteCreation
+                            onDeleteCreation = onDeleteCreation,
+                            onOpenPro3DTool = onOpenPro3DTool
                         )
                     }
                 }
@@ -358,7 +366,8 @@ private fun ObjectsToolboxSection(
     onOpenAddObjectDialog: () -> Unit,
     savedCreations: List<Saved3DCreation>,
     onLoadCreation: (Saved3DCreation) -> Unit,
-    onDeleteCreation: (String) -> Unit
+    onDeleteCreation: (String) -> Unit,
+    onOpenPro3DTool: ((Pro3DTab) -> Unit)? = null
 ) {
     val palette = studioPalette()
     val uiConfig = studioUiConfig()
@@ -493,6 +502,15 @@ private fun ObjectsToolboxSection(
                 .testTag("studio3d_name_input")
         )
 
+        if (onOpenPro3DTool != null) {
+            HorizontalDivider(color = palette.divider)
+            Pro3DMenuButton(
+                label = "3D Particles",
+                tag = "studio3d_menu_particles",
+                onClick = { onOpenPro3DTool(Pro3DTab.PARTICLES) }
+            )
+        }
+
         if (savedCreations.isNotEmpty()) {
             SavedCreationsShelf(
                 savedCreations = savedCreations,
@@ -516,7 +534,8 @@ private fun SourceToolboxSection(
     isImporting: Boolean,
     importError: String?,
     onImportModelFile: () -> Unit,
-    onPickImageTexture: () -> Unit
+    onPickImageTexture: () -> Unit,
+    onOpenPro3DTool: ((Pro3DTab) -> Unit)? = null
 ) {
     val palette = studioPalette()
 
@@ -686,6 +705,14 @@ private fun SourceToolboxSection(
             }
         }
 
+        if (onOpenPro3DTool != null) {
+            Pro3DMenuButton(
+                label = "Procedural Modeling",
+                tag = "studio3d_menu_procedural",
+                onClick = { onOpenPro3DTool(Pro3DTab.MODEL) }
+            )
+        }
+
         HorizontalDivider(color = palette.divider)
 
         Row(
@@ -739,7 +766,8 @@ private fun TransformToolboxSection(
     dragMode: ViewportDragMode3D,
     onSelectDragMode: (ViewportDragMode3D) -> Unit,
     onUpdateActiveConfig: ((Model3DConfig) -> Model3DConfig) -> Unit,
-    onResetTransform: () -> Unit
+    onResetTransform: () -> Unit,
+    onOpenPro3DTool: ((Pro3DTab) -> Unit)? = null
 ) {
     val palette = studioPalette()
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -815,13 +843,27 @@ private fun TransformToolboxSection(
         Studio3DSliderRow("Stretch Z", config.scaleZ, 0.2f..4.0f, String.format(Locale.US, "%.2fx", config.scaleZ)) { v ->
             onUpdateActiveConfig { it.copy(scaleZ = v) }
         }
+        if (onOpenPro3DTool != null) {
+            HorizontalDivider(color = palette.divider)
+            Pro3DMenuButton(
+                label = "Rig & IK",
+                tag = "studio3d_menu_rig_ik",
+                onClick = { onOpenPro3DTool(Pro3DTab.RIG_IK) }
+            )
+            Pro3DMenuButton(
+                label = "Object Constraints",
+                tag = "studio3d_menu_constraints",
+                onClick = { onOpenPro3DTool(Pro3DTab.CONSTRAINTS) }
+            )
+        }
     }
 }
 
 @Composable
 private fun StyleToolboxSection(
     config: Model3DConfig,
-    onUpdateActiveConfig: ((Model3DConfig) -> Model3DConfig) -> Unit
+    onUpdateActiveConfig: ((Model3DConfig) -> Model3DConfig) -> Unit,
+    onOpenPro3DTool: ((Pro3DTab) -> Unit)? = null
 ) {
     val palette = studioPalette()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -895,6 +937,20 @@ private fun StyleToolboxSection(
         Studio3DSliderRow("Light Elev", config.lightElevationDeg, -60f..85f, "${config.lightElevationDeg.toInt()}°") { v ->
             onUpdateActiveConfig { it.copy(lightElevationDeg = v) }
         }
+        if (onOpenPro3DTool != null) {
+            HorizontalDivider(color = palette.divider)
+            Pro3DMenuButton(
+                label = "Environment & Lighting",
+                tag = "studio3d_menu_environment",
+                onClick = { onOpenPro3DTool(Pro3DTab.ENVIRONMENT) }
+            )
+            Pro3DMenuButton(
+                label = "AI Texture Generator",
+                tag = "studio3d_menu_ai_texture",
+                useSecondaryAccent = true,
+                onClick = { onOpenPro3DTool(Pro3DTab.AI_TEX) }
+            )
+        }
     }
 }
 
@@ -912,7 +968,8 @@ private fun AnimatorToolboxSection(
     onSelectEasing: (String) -> Unit,
     onAddOrUpdateKeyframe: (Keyframe3DEntry?) -> Unit,
     onRemoveKeyframe: (Keyframe3DEntry) -> Unit,
-    onJumpToKeyframe: (Keyframe3DEntry) -> Unit
+    onJumpToKeyframe: (Keyframe3DEntry) -> Unit,
+    onOpenPro3DTool: ((Pro3DTab) -> Unit)? = null
 ) {
     val palette = studioPalette()
     val uiConfig = studioUiConfig()
@@ -1145,6 +1202,14 @@ private fun AnimatorToolboxSection(
                 }
             }
         }
+        if (onOpenPro3DTool != null) {
+            HorizontalDivider(color = palette.divider)
+            Pro3DMenuButton(
+                label = "Physics Simulation",
+                tag = "studio3d_menu_physics",
+                onClick = { onOpenPro3DTool(Pro3DTab.PHYSICS) }
+            )
+        }
     }
 }
 
@@ -1158,7 +1223,8 @@ private fun ProjectExportToolboxSection(
     onCreateProjectWithScene: () -> Unit,
     onInsertIntoProject: () -> Unit,
     onLoadCreation: (Saved3DCreation) -> Unit,
-    onDeleteCreation: (String) -> Unit
+    onDeleteCreation: (String) -> Unit,
+    onOpenPro3DTool: ((Pro3DTab) -> Unit)? = null
 ) {
     val palette = studioPalette()
     val uiConfig = studioUiConfig()
@@ -1234,6 +1300,14 @@ private fun ProjectExportToolboxSection(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+        }
+
+        if (onOpenPro3DTool != null) {
+            Pro3DMenuButton(
+                label = "Render Passes",
+                tag = "studio3d_menu_render_passes",
+                onClick = { onOpenPro3DTool(Pro3DTab.RENDER_PASSES) }
+            )
         }
 
         if (savedCreations.isNotEmpty()) {
@@ -1364,3 +1438,42 @@ internal fun Studio3DSliderRow(
         )
     }
 }
+
+@Composable
+private fun Pro3DMenuButton(
+    label: String,
+    tag: String,
+    onClick: () -> Unit,
+    useSecondaryAccent: Boolean = false
+) {
+    val palette = studioPalette()
+    val uiConfig = studioUiConfig()
+    val accent = if (useSecondaryAccent) palette.accentSecondary else palette.accentPrimary
+    OutlinedButton(
+        onClick = onClick,
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.7f)),
+        shape = uiConfig.buttonShape,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(uiConfig.scaledDp(48f))
+            .minimumInteractiveComponentSize()
+            .testTag(tag)
+    ) {
+        Icon(
+            imageVector = Icons.Default.AutoAwesome,
+            contentDescription = label,
+            tint = accent,
+            modifier = Modifier.size(15.dp)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = label,
+            color = accent,
+            fontWeight = FontWeight.Bold,
+            fontSize = 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+

@@ -61,6 +61,8 @@ import kotlin.math.roundToInt
 fun ClipVolumeDialog(
     clip: ClipItem,
     onApplyVolume: (Float) -> Unit,
+    onOpenAudioStudio: (() -> Unit)? = null,
+    onOpenAiLipSync: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val palette = studioPalette()
@@ -161,6 +163,47 @@ fun ClipVolumeDialog(
                                 fontWeight = FontWeight.Medium,
                                 modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp)
                             )
+                        }
+                    }
+                }
+
+                if (onOpenAudioStudio != null || onOpenAiLipSync != null) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (onOpenAudioStudio != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    onDismiss()
+                                    onOpenAudioStudio()
+                                },
+                                border = BorderStroke(1.dp, palette.accentPrimary.copy(alpha = 0.7f)),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("volume_open_audio_studio_button")
+                            ) {
+                                Text("TTS, SFX & Beats", color = palette.accentPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        if (onOpenAiLipSync != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    onDismiss()
+                                    onOpenAiLipSync()
+                                },
+                                border = BorderStroke(1.dp, palette.accentSecondary.copy(alpha = 0.75f)),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("volume_open_ai_lip_sync_button")
+                            ) {
+                                Text("AI Lip Sync", color = palette.accentSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }

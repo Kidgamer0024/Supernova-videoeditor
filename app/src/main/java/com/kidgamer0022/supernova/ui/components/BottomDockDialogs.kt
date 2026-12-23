@@ -269,6 +269,7 @@ fun LayoutConfigDialog(
     currentAspectRatio: AspectRatio,
     selectedClipTitle: String?,
     onApplyLayout: (AspectRatio, String, Float, Float, Float) -> Unit,
+    onOpenCanvasOptions: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val palette = studioPalette()
@@ -377,6 +378,29 @@ fun LayoutConfigDialog(
                                 Text(preset.subtitle, color = if (isSel) palette.accentSecondary else palette.textMuted, fontSize = 11.sp)
                             }
                         }
+                    }
+                }
+
+                if (onOpenCanvasOptions != null) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = {
+                            onDismiss()
+                            onOpenCanvasOptions()
+                        },
+                        border = BorderStroke(1.dp, palette.accentSecondary.copy(alpha = 0.7f)),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("layout_open_canvas_options_button")
+                    ) {
+                        Text(
+                            text = "Background Color, Center Snap & Multi-Cam",
+                            color = palette.accentSecondary,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp
+                        )
                     }
                 }
 

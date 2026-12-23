@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.ControlCamera
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FilterVintage
 import androidx.compose.material.icons.filled.Flare
 import androidx.compose.material.icons.filled.Folder
@@ -502,6 +503,7 @@ fun ProfessionalWorkspace(
     isCameraTracking: Boolean,
     cameraTrackingStatus: String?,
     onOpenAdd3DModal: () -> Unit,
+    onEditLayerClip: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = studioPalette()
@@ -819,6 +821,38 @@ fun ProfessionalWorkspace(
                                 onClick = { viewModel.duplicateSelectedClip() },
                                 tag = "pro_tl_duplicate"
                             )
+                            val proEditTarget = selectedClip ?: resolvedTargetClip
+                            if (proEditTarget != null && proEditTarget.type.isQuickEditableRigOrGraphic()) {
+                                Surface(
+                                    color = palette.accentContainer,
+                                    shape = uiConfig.chipShape,
+                                    border = BorderStroke(strokeWidth, palette.accentPrimary),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(uiConfig.chipShape)
+                                        .clickable { onEditLayerClip(proEditTarget.id) }
+                                        .testTag("pro_tl_edit")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Edit,
+                                            contentDescription = "Edit ${proEditTarget.type.label}",
+                                            tint = palette.accentPrimary,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Text(
+                                            text = "Edit",
+                                            color = palette.onAccentContainer,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
                         }
 
                         Row(
@@ -920,6 +954,7 @@ fun ProfessionalWorkspace(
                         onToggleRamPreview = { viewModel.toggleRamPreview() },
                         onMoveClip = { id, newStartMs -> viewModel.moveClipWithMagneticSnap(id, newStartMs) },
                         onOpenTransitionEditor = { id -> viewModel.openTransitionEditor(id) },
+                        onEditLayerClip = onEditLayerClip,
                         onMoveTrackUp = { id -> viewModel.moveTrackUp(id) },
                         onMoveTrackDown = { id -> viewModel.moveTrackDown(id) },
                         onMoveClipLayerUp = { id -> viewModel.moveClipLayerUp(id) },

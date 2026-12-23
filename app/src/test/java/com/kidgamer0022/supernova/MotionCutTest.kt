@@ -6165,6 +6165,118 @@ class MotionCutTest {
         srcBmp.recycle()
         dstBmp.recycle()
     }
+
+    @Test
+    fun testProStudioEnginesAndSnapHelper() {
+        // 1. Center snapping helper
+        val snapped = com.kidgamer0022.supernova.engine.CanvasSnapHelper.snapToCenter(10f, -12f, thresholdPx = 18f, enabled = true)
+        assertEquals(0f, snapped.x, 0.001f)
+        assertEquals(0f, snapped.y, 0.001f)
+        assertTrue(snapped.snappedX)
+        assertTrue(snapped.snappedY)
+
+        val unsnapped = com.kidgamer0022.supernova.engine.CanvasSnapHelper.snapToCenter(40f, -35f, thresholdPx = 18f, enabled = true)
+        assertEquals(40f, unsnapped.x, 0.001f)
+        assertEquals(-35f, unsnapped.y, 0.001f)
+        assertFalse(unsnapped.snappedX)
+        assertFalse(unsnapped.snappedY)
+
+        // 2. Time Remapping Curves
+        val heroPoints = com.kidgamer0022.supernova.engine.TimeRemapPreset.HERO_RAMP.points
+        assertTrue(com.kidgamer0022.supernova.engine.TimeRemapEngine.evaluateSpeedAt(heroPoints, 0.5f) > 0f)
+        assertTrue(com.kidgamer0022.supernova.engine.TimeRemapEngine.averageSpeed(heroPoints) > 0.1f)
+
+        // 3. Beat Detection
+        val syntheticWave = List(40) { idx -> if (idx % 8 == 0) 0.95f else 0.1f }
+        val beatRes = com.kidgamer0022.supernova.engine.BeatSyncEngine.detectBeats(syntheticWave, durationMs = 4000L, sensitivity = 0.6f)
+        assertTrue(beatRes.beatTimestampsMs.isNotEmpty())
+        assertTrue(beatRes.peakEnergy > 0.8f)
+
+        // 4. Seamless Loop Plan
+        val xfadePlan = com.kidgamer0022.supernova.engine.SeamlessLoopEngine.buildPlan(4000L, com.kidgamer0022.supernova.engine.SeamlessLoopMode.CROSSFADE, 0.2f)
+        assertTrue(xfadePlan.crossfadeDurationMs > 0L)
+        val pingPongPlan = com.kidgamer0022.supernova.engine.SeamlessLoopEngine.buildPlan(4000L, com.kidgamer0022.supernova.engine.SeamlessLoopMode.PING_PONG)
+        assertEquals(8000L, pingPongPlan.totalOutputDurationMs)
+
+        // 5. Procedural Math Animation Keyframe Baking
+        val bakedWave = com.kidgamer0022.supernova.engine.ProceduralAnimationEngine.bakeKeyframes(
+            durationMs = 2000L,
+            property = AnimatableProperty.POSITION_Y,
+            baseValue = 0f,
+            amplitude = 40f,
+            frequencyHz = 1.5f,
+            phaseDeg = 0f,
+            damping = 0.2f,
+            wave = com.kidgamer0022.supernova.engine.ProceduralWaveType.SINE,
+            steps = 12
+        )
+        assertEquals(13, bakedWave.size)
+        assertTrue(bakedWave.all { it.easing is EasingType.Linear })
+
+        // 6. Node Compositor Compiler
+        val defaultNodes = com.kidgamer0022.supernova.engine.NodeCompositorCompiler.defaultGraph()
+        val compiled = com.kidgamer0022.supernova.engine.NodeCompositorCompiler.compile(defaultNodes, ColorGradingSettings())
+        assertTrue(compiled.effects.isNotEmpty())
+        assertNotNull(compiled.gradingOverride)
+
+        // 7. Custom Effect Chains JSON roundtrip
+        val starter = com.kidgamer0022.supernova.engine.CustomEffectChainStore.defaultStarterChains()
+        assertTrue(starter.size >= 3)
+        val exportedJson = com.kidgamer0022.supernova.engine.CustomEffectChainStore.exportChainAsJson(starter.first())
+        val reimported = com.kidgamer0022.supernova.engine.CustomEffectChainStore.importChainFromJson(exportedJson)
+        assertNotNull(reimported)
+        assertEquals(starter.first().name, reimported!!.name)
+
+        // 8. Procedural 3D Modeler (all 6 types)
+        com.kidgamer0022.supernova.engine.ProceduralModelType.entries.forEach { procType ->
+            val mesh = com.kidgamer0022.supernova.engine.ProceduralModeler3D.buildMesh(procType, 0.5f, 0.5f, 0.45f)
+            assertTrue("${procType.name} vertices empty", mesh.vertices.isNotEmpty())
+            assertTrue("${procType.name} faces empty", mesh.faces.isNotEmpty())
+        }
+
+        // 9. 3D Particles, Physics Baking, 2-Bone IK & Constraints
+        val particles = com.kidgamer0022.supernova.engine.ParticleSimulator3D.sample(
+            com.kidgamer0022.supernova.engine.ParticleConfig3D(
+                preset = com.kidgamer0022.supernova.engine.ParticlePreset3D.FIRE,
+                count = 24
+            ),
+            timeSec = 1.2f
+        )
+        assertEquals(24, particles.size)
+
+        val base3d = com.kidgamer0022.supernova.model.Model3DConfig()
+        val bounceKfs = com.kidgamer0022.supernova.engine.PhysicsSimulator3D.bakeBounceKeyframes(
+            base = base3d,
+            physics = com.kidgamer0022.supernova.engine.PhysicsConfig3D(),
+            steps = 12
+        )
+        assertEquals(13, bounceKfs.size)
+
+        val ik = com.kidgamer0022.supernova.engine.SkeletalIkSolver3D.solveTwoBoneIk(0.6f, -0.2f, 0.55f, 0.50f)
+        assertTrue(ik.endX.isFinite() && ik.endY.isFinite())
+
+        val target3d = base3d.copy(posX = 1.2f, posY = 0.4f, rotationY = 30f)
+        val mirrored = com.kidgamer0022.supernova.engine.ConstraintEvaluator3D.applyConstraint(
+            base3d,
+            target3d,
+            com.kidgamer0022.supernova.engine.ConstraintType3D.MIRROR_X
+        )
+        assertEquals(-1.2f, mirrored.posX, 0.001f)
+
+        // 10. ElevenLabs key check + Voice Isolation DSP
+        val elevenUnconfigured = com.kidgamer0022.supernova.data.remote.ElevenLabsClient(
+            apiKeyProvider = { "ELEVENLABS_API_KEY_DEFAULT_VALUE" }
+        )
+        assertFalse(elevenUnconfigured.isApiKeyConfigured())
+        val elevenConfigured = com.kidgamer0022.supernova.data.remote.ElevenLabsClient(
+            apiKeyProvider = { "sk_test_real_key" }
+        )
+        assertTrue(elevenConfigured.isApiKeyConfigured())
+
+        val pcm = ShortArray(256) { i -> (kotlin.math.sin(i * 0.15) * 12000).toInt().toShort() }
+        val isolated = com.kidgamer0022.supernova.engine.VideoVfxProEngine.isolateSpeechPcm(pcm, 44100, 0.7f)
+        assertEquals(pcm.size, isolated.size)
+    }
 }
 
 

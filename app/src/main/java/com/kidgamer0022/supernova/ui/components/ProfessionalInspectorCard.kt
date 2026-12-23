@@ -335,6 +335,7 @@ internal fun ProfessionalInspectorCard(
                                     onUpdateKeyframeProperty = { prop, newVal -> viewModel.updatePropertyValue(prop, newVal) },
                                     onToggleKeyframeProperty = { prop -> viewModel.toggleKeyframeForProperty(prop) },
                                     onOpenAdd3DModal = onOpenAdd3DModal,
+                                    onCreate3DClip = { clip3d -> viewModel.addClip(clip3d) },
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }

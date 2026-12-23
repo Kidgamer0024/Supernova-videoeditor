@@ -155,6 +155,7 @@ fun TimelineView(
     onToggleRamPreview: () -> Unit = {},
     onMoveClip: (String, Long) -> Unit = { _, _ -> },
     onOpenTransitionEditor: (String) -> Unit = {},
+    onEditLayerClip: (String) -> Unit = {},
     onMoveTrackUp: (String) -> Unit = {},
     onMoveTrackDown: (String) -> Unit = {},
     onMoveClipLayerUp: (String) -> Unit = {},
@@ -750,6 +751,7 @@ fun TimelineView(
                                 onSnapGuideChange = { snapGuideTimeMs = it },
                                 onMoveClip = onMoveClip,
                                 onOpenTransitionEditor = onOpenTransitionEditor,
+                                onEditLayerClip = onEditLayerClip,
                                 onSelectClip = onSelectClip,
                                 onSeek = onSeek,
                                 onSelectProperty = onSelectProperty,
@@ -1102,6 +1104,7 @@ private fun TrackRow(
     onSnapGuideChange: (Long?) -> Unit,
     onMoveClip: (String, Long) -> Unit,
     onOpenTransitionEditor: (String) -> Unit,
+    onEditLayerClip: (String) -> Unit,
     onSelectClip: (String?) -> Unit,
     onSeek: (Long) -> Unit,
     onSelectProperty: (AnimatableProperty) -> Unit,
@@ -1170,6 +1173,7 @@ private fun TrackRow(
                     clip.type != ClipType.AUDIO &&
                     clip.type != ClipType.CAMERA &&
                     clip.type != ClipType.NULL_OBJECT
+                val canQuickEditLayer = clip.type.isQuickEditableRigOrGraphic()
 
                 val thumbUri = clip.proxyUri?.takeIf { it.isNotBlank() } ?: clip.mediaUri
                 val microThumb by produceState<ImageBitmap?>(initialValue = null, key1 = thumbUri, key2 = clip.type) {
@@ -1402,6 +1406,48 @@ private fun TrackRow(
                                             fontSize = 8.sp,
                                             fontWeight = FontWeight.Bold
                                         )
+                                    }
+                                }
+                            }
+
+                            // Clickable Edit button directly on Light, Null, Camera, and Shape clips
+                            if (canQuickEditLayer && clipWidthDp >= 64.dp) {
+                                val showEditLabel = clipWidthDp >= 100.dp
+                                Surface(
+                                    color = palette.accentPrimary,
+                                    shape = uiConfig.chipShape,
+                                    border = BorderStroke(1.dp, palette.onAccentPrimary.copy(alpha = 0.55f)),
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(bottom = 2.dp, end = contentEndPadDp)
+                                        .clickable {
+                                            onSelectClip(clip.id)
+                                            onEditLayerClip(clip.id)
+                                        }
+                                        .testTag("timeline_edit_badge_${clip.id}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(
+                                            horizontal = if (showEditLabel) 5.dp else 4.dp,
+                                            vertical = 1.dp
+                                        ),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Edit,
+                                            contentDescription = "Edit ${clip.type.label}",
+                                            tint = palette.onAccentPrimary,
+                                            modifier = Modifier.size(9.dp)
+                                        )
+                                        if (showEditLabel) {
+                                            Text(
+                                                text = "Edit",
+                                                color = palette.onAccentPrimary,
+                                                fontSize = 8.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
                                     }
                                 }
                             }

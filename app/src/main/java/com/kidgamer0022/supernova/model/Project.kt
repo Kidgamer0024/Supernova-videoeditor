@@ -52,6 +52,7 @@ data class Project(
     val durationMs: Long = 10_000L,
     val tracks: List<Track> = emptyList(),
     val masterColorGrading: ColorGradingSettings = ColorGradingSettings(),
+    val previewBgColorHex: Long? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 ) {

@@ -10,6 +10,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -810,8 +811,8 @@ fun LandingScreen(
     if (showNewProjectDialog) {
         NewProjectDialog(
             onDismiss = { showNewProjectDialog = false },
-            onCreate = { title, aspect, fps, res ->
-                viewModel.createProject(title, aspect, fps, res)
+            onCreate = { title, aspect, fps, res, bgColorHex ->
+                viewModel.createProject(title, aspect, fps, res, bgColorHex)
                 showNewProjectDialog = false
                 val created = viewModel.currentProject.value
                 onOpenProject(created.id)
@@ -1314,7 +1315,7 @@ private fun EmptyProjectsState(
 @Composable
 private fun NewProjectDialog(
     onDismiss: () -> Unit,
-    onCreate: (String, AspectRatio, FrameRate, ExportResolution) -> Unit
+    onCreate: (String, AspectRatio, FrameRate, ExportResolution, Long?) -> Unit
 ) {
     val palette = studioPalette()
     val studioDefaults by StudioSettingsManager.settings.collectAsStateWithLifecycle()
@@ -1322,6 +1323,7 @@ private fun NewProjectDialog(
     var selectedAspect by remember(studioDefaults.defaultAspectRatio) { mutableStateOf(studioDefaults.defaultAspectRatio) }
     var selectedFps by remember(studioDefaults.defaultFrameRate) { mutableStateOf(studioDefaults.defaultFrameRate) }
     var selectedRes by remember(studioDefaults.defaultExportResolution) { mutableStateOf(studioDefaults.defaultExportResolution) }
+    var selectedBgColorHex by remember { mutableStateOf<Long?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1338,7 +1340,9 @@ private fun NewProjectDialog(
         },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 OutlinedTextField(
@@ -1448,13 +1452,58 @@ private fun NewProjectDialog(
                         }
                     }
                 }
+
+                val selectedBgLabel = com.kidgamer0022.supernova.engine.CanvasSnapHelper.PRESET_BACKGROUND_COLORS
+                    .firstOrNull { it.second == selectedBgColorHex }?.first ?: "Checker"
+                Text(
+                    text = "Preview Background ($selectedBgLabel)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textSecondary
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    com.kidgamer0022.supernova.engine.CanvasSnapHelper.PRESET_BACKGROUND_COLORS.forEach { (label, hex) ->
+                        val isSel = selectedBgColorHex == hex
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    if (hex != null) Color(hex) else Color(0xFF2B2F3A)
+                                )
+                                .border(
+                                    width = if (isSel) 2.5.dp else 1.dp,
+                                    color = if (isSel) palette.accentPrimary else palette.border,
+                                    shape = RoundedCornerShape(8.dp)
+                                )
+                                .clickable { selectedBgColorHex = hex }
+                                .testTag("new_project_bg_${label.lowercase().replace(' ', '_')}"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (hex == null) {
+                                Text(
+                                    text = "CHK",
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
             Button(
                 onClick = {
                     val finalTitle = title.trim().ifEmpty { "Untitled Project" }
-                    onCreate(finalTitle, selectedAspect, selectedFps, selectedRes)
+                    onCreate(finalTitle, selectedAspect, selectedFps, selectedRes, selectedBgColorHex)
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = palette.accentPrimary, contentColor = palette.onAccentPrimary),
                 modifier = Modifier.testTag("confirm_create_project_button")

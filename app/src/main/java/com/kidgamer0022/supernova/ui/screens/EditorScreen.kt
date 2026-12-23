@@ -92,6 +92,8 @@ import com.kidgamer0022.supernova.ui.components.AddLayerDialog
 import com.kidgamer0022.supernova.ui.components.AddLayerTab
 import com.kidgamer0022.supernova.ui.components.AddSidePanelTool
 import com.kidgamer0022.supernova.ui.components.AiColorizeDialog
+import com.kidgamer0022.supernova.ui.components.AiCreatorSuiteDialog
+import com.kidgamer0022.supernova.ui.components.AiSuiteTab
 import com.kidgamer0022.supernova.ui.components.CameraTrackerPanel
 import com.kidgamer0022.supernova.ui.components.ClipAnimationsDialog
 import com.kidgamer0022.supernova.ui.components.ClipSpeedPanel
@@ -101,13 +103,18 @@ import com.kidgamer0022.supernova.ui.components.EditorBottomBar
 import com.kidgamer0022.supernova.ui.components.EditorDockOption
 import com.kidgamer0022.supernova.ui.components.EffectLibraryDialog
 import com.kidgamer0022.supernova.ui.components.ExportRenderDialog
+import com.kidgamer0022.supernova.ui.components.CameraRigEditDialog
 import com.kidgamer0022.supernova.ui.components.KeyframeGraphEditor
 import com.kidgamer0022.supernova.ui.components.LayoutConfigDialog
 import com.kidgamer0022.supernova.ui.components.LightStudioEditDialog
+import com.kidgamer0022.supernova.ui.components.NullObjectEditDialog
+import com.kidgamer0022.supernova.ui.components.ShapeLayerEditDialog
 import com.kidgamer0022.supernova.ui.components.Model3DEditorPanel
 import com.kidgamer0022.supernova.ui.components.MoveTransformPanel
 import com.kidgamer0022.supernova.ui.components.MusicLibrarySheet
 import com.kidgamer0022.supernova.ui.components.OpticalFiltersDialog
+import com.kidgamer0022.supernova.ui.components.ProHubTab
+import com.kidgamer0022.supernova.ui.components.ProStudioHubDialog
 import com.kidgamer0022.supernova.ui.components.ProfessionalTopWorkstationBar
 import com.kidgamer0022.supernova.ui.components.ProfessionalWorkspace
 import com.kidgamer0022.supernova.ui.components.RigOptionsPanel
@@ -195,6 +202,23 @@ fun EditorScreen(
     var showThemePicker by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
     var showVideoLibrarySheet by remember { mutableStateOf(false) }
+    var activeProHubTab by remember { mutableStateOf<ProHubTab?>(null) }
+    var activeAiSuiteTab by remember { mutableStateOf<AiSuiteTab?>(null) }
+    var editingLayerClipId by remember { mutableStateOf<String?>(null) }
+
+    val openLayerEditDialog: (String) -> Unit = { clipId ->
+        val target = project.findClip(clipId)
+        if (target != null) {
+            viewModel.selectClip(target.id)
+            when (target.type) {
+                ClipType.LIGHT -> viewModel.openLightStudioForClip(target.id)
+                ClipType.NULL_OBJECT,
+                ClipType.CAMERA,
+                ClipType.SHAPE -> editingLayerClipId = target.id
+                else -> Unit
+            }
+        }
+    }
 
     val showVoiceOverSheet by viewModel.showVoiceOverSheet.collectAsState()
     val studioSettings by StudioSettingsManager.settings.collectAsStateWithLifecycle()
@@ -308,6 +332,7 @@ fun EditorScreen(
                 if (!isProfessionalUi) {
                     EditorBottomBar(
                         hasSelectedClip = selectedClip != null,
+                        selectedClipType = selectedClip?.type,
                         isSelectedClipLinked = resolvedTargetClip?.isLocked == true,
                         isSelectedClipReversed = selectedClip?.isReversed == true,
                         isTransformActive = activeToolTab == EditorToolTab.TRANSFORM,
@@ -317,6 +342,7 @@ fun EditorScreen(
                         onOptionClick = { option ->
                             when (option) {
                                 EditorDockOption.ADD -> viewModel.openAddLayerOnTab(AddLayerTab.MEDIA)
+                                EditorDockOption.CLIP_EDIT -> selectedClip?.let { openLayerEditDialog(it.id) }
                                 EditorDockOption.LINK -> viewModel.toggleSelectedClipLink()
                                 EditorDockOption.LAYOUT -> viewModel.setShowLayoutDialog(true)
                                 EditorDockOption.REMOVE_BG -> viewModel.applyQuickRemoveBg(context)
@@ -678,6 +704,7 @@ fun EditorScreen(
                     isCameraTracking = isCameraTracking,
                     cameraTrackingStatus = cameraTrackingStatus,
                     onOpenAdd3DModal = { showAdd3DModelDialog = true },
+                    onEditLayerClip = openLayerEditDialog,
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
@@ -884,6 +911,7 @@ fun EditorScreen(
                                 onToggleRamPreview = { viewModel.toggleRamPreview() },
                                 onMoveClip = { id, newStartMs -> viewModel.moveClipWithMagneticSnap(id, newStartMs) },
                                 onOpenTransitionEditor = { id -> viewModel.openTransitionEditor(id) },
+                                onEditLayerClip = openLayerEditDialog,
                                 onMoveTrackUp = { id -> viewModel.moveTrackUp(id) },
                                 onMoveTrackDown = { id -> viewModel.moveTrackDown(id) },
                                 onMoveClipLayerUp = { id -> viewModel.moveClipLayerUp(id) },
@@ -994,6 +1022,7 @@ fun EditorScreen(
                                         viewModel.moveClipTimingFromOptions(activeTargetClip.id, startMs, durMs)
                                     }
                                 },
+                                onOpenSpeedCurvesAndLoop = { activeProHubTab = ProHubTab.SPEED },
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -1025,6 +1054,7 @@ fun EditorScreen(
                                 settings = activeGrading,
                                 onUpdateSettings = { viewModel.updateColorGrading(it) },
                                 onOpenAiColorist = { viewModel.setShowAiColorizeDialog(true) },
+                                onOpenAiRelight = { activeAiSuiteTab = AiSuiteTab.RELIGHT },
                                 selectedClip = selectedClip,
                                 currentTimeMs = gradeTimeMs,
                                 onToggleKeyframe = { viewModel.toggleKeyframeForProperty(it) },
@@ -1040,6 +1070,7 @@ fun EditorScreen(
                                 onUpdateKeyframeProperty = { prop, newVal -> viewModel.updatePropertyValue(prop, newVal) },
                                 onToggleKeyframeProperty = { prop -> viewModel.toggleKeyframeForProperty(prop) },
                                 onOpenAdd3DModal = { showAdd3DModelDialog = true },
+                                onCreate3DClip = { clip3d -> viewModel.addClip(clip3d) },
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -1320,6 +1351,10 @@ fun EditorScreen(
                         item = item,
                         onComplete = { viewModel.setShowAddLayer(false) }
                     )
+                },
+                onOpenAiImage = {
+                    viewModel.setShowAddLayer(false)
+                    activeAiSuiteTab = AiSuiteTab.IMAGE
                 }
             )
         }
@@ -1370,6 +1405,18 @@ fun EditorScreen(
                 },
                 onMoveEffectOrder = { fxId, up -> viewModel.reorderEffect(fxId, up) },
                 onMoveEffectWindow = { fxId, startMs, durMs -> viewModel.moveEffectWindow(fxId, startMs, durMs) },
+                onOpenVfxLab = {
+                    viewModel.setShowEffectLibrary(false)
+                    activeProHubTab = ProHubTab.VFX
+                },
+                onOpenNodeCompositor = {
+                    viewModel.setShowEffectLibrary(false)
+                    activeProHubTab = ProHubTab.NODES
+                },
+                onOpenAiEffect = {
+                    viewModel.setShowEffectLibrary(false)
+                    activeAiSuiteTab = AiSuiteTab.EFFECT
+                },
                 onDismiss = { viewModel.setShowEffectLibrary(false) }
             )
         }
@@ -1410,6 +1457,10 @@ fun EditorScreen(
                     showSettingsDialog = false
                     showVideoLibrarySheet = true
                 },
+                onOpenAiAssistant = {
+                    showSettingsDialog = false
+                    activeAiSuiteTab = AiSuiteTab.ASSISTANT
+                },
                 onDismiss = { showSettingsDialog = false }
             )
         }
@@ -1436,12 +1487,50 @@ fun EditorScreen(
             )
         }
 
+        activeProHubTab?.let { tab ->
+            ProStudioHubDialog(
+                project = project,
+                selectedClip = resolvedTargetClip,
+                isCenterSnapEnabled = isMagneticSnapEnabled,
+                initialTab = tab,
+                singleTabMode = true,
+                onToggleCenterSnap = { viewModel.toggleMagneticSnap() },
+                onSelectBackgroundColor = { colorHex -> viewModel.updatePreviewBackgroundColor(colorHex) },
+                onApplySpeedMultiplier = { id, spd -> viewModel.applyClipSpeedById(id, spd) },
+                onApplyLoopPlan = { id, mode, fadeMs -> viewModel.applySeamlessLoop(id, mode, fadeMs) },
+                onAddAudioClip = { asset, isSfx -> viewModel.addGeneratedAudioClip(asset, isSfx) },
+                onApplyEffectsToClip = { id, fx, grade -> viewModel.applyEffectsAndGradingToClip(id, fx, grade) },
+                onApplyKeyframesToClip = { id, prop, kfs -> viewModel.replaceKeyframesOnClip(id, prop, kfs) },
+                onSelectClip = { id -> viewModel.selectClip(id) },
+                onCopyMotionFromClip = { fromId, toId -> viewModel.copyMotionKeyframes(fromId, toId) },
+                onSnapClipToBeatMs = { id, beatMs -> viewModel.snapClipStartToTime(id, beatMs) },
+                onDismiss = { activeProHubTab = null }
+            )
+        }
+
+        activeAiSuiteTab?.let { tab ->
+            AiCreatorSuiteDialog(
+                project = project,
+                selectedClip = resolvedTargetClip,
+                initialTab = tab,
+                singleTabMode = true,
+                onAddImageClip = { asset, title -> viewModel.addGeneratedImageClip(asset, title) },
+                onApplyEffects = { id, fx -> viewModel.applyEffectsAndGradingToClip(id, fx, null) },
+                onApplyKeyframes = { id, prop, kfs -> viewModel.replaceKeyframesOnClip(id, prop, kfs) },
+                onDismiss = { activeAiSuiteTab = null }
+            )
+        }
+
         if (showLayoutDialog) {
             LayoutConfigDialog(
                 currentAspectRatio = project.aspectRatio,
                 selectedClipTitle = resolvedTargetClip?.title,
                 onApplyLayout = { ratio, preset, scale, offX, offY ->
                     viewModel.applyProjectLayout(ratio, preset, scale, offX, offY)
+                },
+                onOpenCanvasOptions = {
+                    viewModel.setShowLayoutDialog(false)
+                    activeProHubTab = ProHubTab.CANVAS
                 },
                 onDismiss = { viewModel.setShowLayoutDialog(false) }
             )
@@ -1499,6 +1588,14 @@ fun EditorScreen(
                 ClipVolumeDialog(
                     clip = volTarget,
                     onApplyVolume = { vol -> viewModel.updateSelectedClipVolume(vol) },
+                    onOpenAudioStudio = {
+                        viewModel.setShowVolumeDialog(false)
+                        activeProHubTab = ProHubTab.AUDIO
+                    },
+                    onOpenAiLipSync = {
+                        viewModel.setShowVolumeDialog(false)
+                        activeAiSuiteTab = AiSuiteTab.LIP_SYNC
+                    },
                     onDismiss = { viewModel.setShowVolumeDialog(false) }
                 )
             } else {
@@ -1543,6 +1640,40 @@ fun EditorScreen(
                 },
                 onDismiss = { viewModel.closeLightStudio() }
             )
+        }
+
+        val editLayerTarget = editingLayerClipId?.let { project.findClip(it) }
+        if (editLayerTarget != null) {
+            when (editLayerTarget.type) {
+                ClipType.NULL_OBJECT -> {
+                    NullObjectEditDialog(
+                        clip = editLayerTarget,
+                        project = project,
+                        onUpdateNullConfig = { cfg -> viewModel.updateNullConfig(editLayerTarget.id, cfg) },
+                        onLinkParent = { childId, parentId -> viewModel.linkClipToParent(childId, parentId) },
+                        onResetTransform = { viewModel.resetClipTransform(editLayerTarget.id) },
+                        onDismiss = { editingLayerClipId = null }
+                    )
+                }
+                ClipType.CAMERA -> {
+                    CameraRigEditDialog(
+                        clip = editLayerTarget,
+                        onUpdateCameraConfig = { cfg -> viewModel.updateCameraConfig(editLayerTarget.id, cfg) },
+                        onDismiss = { editingLayerClipId = null }
+                    )
+                }
+                ClipType.SHAPE -> {
+                    ShapeLayerEditDialog(
+                        clip = editLayerTarget,
+                        onUpdateShapeConfig = { cfg -> viewModel.updateShapeConfig(editLayerTarget.id, cfg) },
+                        onUpdateBlendMode = { mode -> viewModel.updateClipBlendMode(editLayerTarget.id, mode) },
+                        onDismiss = { editingLayerClipId = null }
+                    )
+                }
+                else -> {
+                    editingLayerClipId = null
+                }
+            }
         }
     }
     }

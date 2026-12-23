@@ -67,6 +67,7 @@ fun ColorGradingMainPanel(
     onUpdateSettings: (ColorGradingSettings) -> Unit,
     modifier: Modifier = Modifier,
     onOpenAiColorist: (() -> Unit)? = null,
+    onOpenAiRelight: (() -> Unit)? = null,
     selectedClip: ClipItem? = null,
     currentTimeMs: Long = 0L,
     onToggleKeyframe: ((AnimatableProperty) -> Unit)? = null
@@ -114,6 +115,39 @@ fun ColorGradingMainPanel(
                                 text = "AI Match",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = palette.accentSecondary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                }
+            }
+            if (onOpenAiRelight != null) {
+                item {
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(palette.accentPrimary.copy(alpha = 0.16f))
+                            .border(1.dp, palette.accentPrimary, RoundedCornerShape(8.dp))
+                            .clickable { onOpenAiRelight() }
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                            .testTag("open_ai_relight_button")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AutoAwesome,
+                                contentDescription = "AI Scene Relighting",
+                                tint = palette.accentPrimary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "AI Relight",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.accentPrimary,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.sp
                             )

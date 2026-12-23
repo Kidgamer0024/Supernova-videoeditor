@@ -78,6 +78,9 @@ object ProjectJsonCodec {
         root.put("createdAt", project.createdAt)
         root.put("updatedAt", project.updatedAt)
         root.put("masterColorGrading", encodeColorGrading(project.masterColorGrading))
+        if (project.previewBgColorHex != null) {
+            root.put("previewBgColorHex", project.previewBgColorHex)
+        }
 
         val tracksArr = JSONArray()
         project.tracks.forEach { track ->
@@ -130,6 +133,9 @@ object ProjectJsonCodec {
             val updatedAt = root.optLong("updatedAt", createdAt)
             val masterGrading = root.optJSONObject("masterColorGrading")
                 ?.let { decodeColorGrading(it) } ?: ColorGradingSettings()
+            val previewBgColorHex = if (root.has("previewBgColorHex") && !root.isNull("previewBgColorHex")) {
+                root.optLong("previewBgColorHex")
+            } else null
 
             val tracks = mutableListOf<Track>()
             val tracksArr = root.optJSONArray("tracks")
@@ -149,6 +155,7 @@ object ProjectJsonCodec {
                 durationMs = durationMs,
                 tracks = tracks,
                 masterColorGrading = masterGrading,
+                previewBgColorHex = previewBgColorHex,
                 createdAt = createdAt,
                 updatedAt = updatedAt
             )

@@ -843,7 +843,7 @@ fun VideoMonitorCanvas(
                     val activeCamera = framePlan.activeCamera
 
                     fun DrawScope.renderScenePass() {
-                        for (layer in framePlan.layers) {
+                        for ((layerIdx, layer) in framePlan.layers.withIndex()) {
                             val clip = layer.clip
                             val transform = layer.worldTransform
                             val isSelected = layer.isSelected
@@ -891,8 +891,28 @@ fun VideoMonitorCanvas(
                             val bh = boundsSize.height.coerceAtLeast(16f)
 
                             val clipLocalMs = (drawTimeMs - clip.startTimeMs).coerceAtLeast(0L)
+                            val effectiveEffects = if (
+                                clip.type != ClipType.ADJUSTMENT &&
+                                clip.type != ClipType.AUDIO &&
+                                clip.type != ClipType.NULL_OBJECT
+                            ) {
+                                val adjFx = buildList {
+                                    for (uIdx in (layerIdx + 1) until framePlan.layers.size) {
+                                        val adjLayer = framePlan.layers[uIdx]
+                                        if (adjLayer.clip.type != ClipType.ADJUSTMENT) continue
+                                        val adjStrength = adjLayer.effectiveAlpha.coerceIn(0f, 1f)
+                                        if (adjStrength <= 0.004f) continue
+                                        adjLayer.clip.effects.filter { it.isEnabled }.forEach { fx ->
+                                            add(fx.copy(intensity = fx.intensity * adjStrength))
+                                        }
+                                    }
+                                }
+                                if (adjFx.isEmpty()) clip.effects else clip.effects + adjFx
+                            } else {
+                                clip.effects
+                            }
                             val fxMod = EffectCompositor.evaluateClipModulation(
-                                effects = clip.effects,
+                                effects = effectiveEffects,
                                 clipLocalMs = clipLocalMs,
                                 globalTimeMs = drawTimeMs,
                                 canvasW = bw,
@@ -2642,11 +2662,31 @@ private fun DrawScope.drawClipLayerContent(
             }
         }
         ClipType.ADJUSTMENT -> {
-            drawRect(
-                color = Color(clip.colorHex).copy(alpha = 0.08f * transform.opacity),
-                topLeft = Offset(-canvasW / 2f, -canvasH / 2f),
-                size = Size(canvasW, canvasH)
-            )
+            val washAlpha = if (clip.blendMode != com.kidgamer0022.supernova.model.ClipBlendMode.NORMAL) {
+                0.24f * transform.opacity
+            } else {
+                0.04f * transform.opacity
+            }
+            if (washAlpha > 0.002f) {
+                drawRect(
+                    color = Color(clip.colorHex).copy(alpha = washAlpha.coerceIn(0f, 1f)),
+                    topLeft = Offset(-canvasW / 2f, -canvasH / 2f),
+                    size = Size(canvasW, canvasH)
+                )
+            }
+            val vig = (clip.colorGrading.vignette / 100f).coerceIn(0f, 1f) * transform.opacity
+            if (vig > 0.01f) {
+                val r = maxOf(canvasW, canvasH) * 0.72f
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color.Transparent, Color.Black.copy(alpha = (vig * 0.85f).coerceIn(0f, 0.9f))),
+                        center = Offset.Zero,
+                        radius = r.coerceAtLeast(1f)
+                    ),
+                    topLeft = Offset(-canvasW / 2f, -canvasH / 2f),
+                    size = Size(canvasW, canvasH)
+                )
+            }
         }
         ClipType.NULL_OBJECT -> {
             val nc = clip.nullConfig ?: NullConfig()

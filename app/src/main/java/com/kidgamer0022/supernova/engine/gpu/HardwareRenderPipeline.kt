@@ -5,10 +5,12 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.kidgamer0022.supernova.data.DeviceMediaScanner
 import com.kidgamer0022.supernova.engine.ColorGradingCompositor
+import com.kidgamer0022.supernova.engine.EffectCompositor
 import com.kidgamer0022.supernova.engine.KeyframeEvaluator
 import com.kidgamer0022.supernova.model.ClipItem
 import com.kidgamer0022.supernova.model.ClipType
@@ -200,7 +202,8 @@ class HardwareRenderPipeline {
                 .thenBy { it.clipIndex }
         )
 
-        for (entry in orderedCandidates) {
+        val defaultGrading = ColorGradingSettings()
+        for ((candidateIdx, entry) in orderedCandidates.withIndex()) {
             val clip = entry.clip
             if (clip.type == ClipType.CAMERA) {
                 culledCount++
@@ -260,7 +263,27 @@ class HardwareRenderPipeline {
                 trProg.coerceIn(0.02f, 1f)
             } else 1f
 
-            val (colorFilter, matrixVals) = getCachedColorFilterEntry(clipGrading)
+            var (colorFilter, matrixVals) = getCachedColorFilterEntry(clipGrading)
+
+            var hasAdjustmentAbove = false
+            if (clip.type != ClipType.ADJUSTMENT && clip.type != ClipType.AUDIO && clip.type != ClipType.NULL_OBJECT) {
+                for (upperIdx in (candidateIdx + 1) until orderedCandidates.size) {
+                    val adjClip = orderedCandidates[upperIdx].clip
+                    if (adjClip.type != ClipType.ADJUSTMENT) continue
+                    if (currentTimeMs < adjClip.startTimeMs || currentTimeMs > adjClip.endTimeMs) continue
+                    val adjT = cachedTransformLookup?.invoke(adjClip.id)
+                        ?: KeyframeEvaluator.evaluateClipWorldTransform(adjClip, project, currentTimeMs)
+                    val adjGrade = KeyframeEvaluator.evaluateColorGrading(adjClip, defaultGrading, currentTimeMs)
+                    val adjStrength = (adjT.opacity * adjGrade.opacity).coerceIn(0f, 1f)
+                    if (adjStrength <= 0.004f) continue
+                    hasAdjustmentAbove = true
+                    if (adjGrade != defaultGrading) {
+                        val adjMatrix = ColorGradingCompositor.createWeightedColorMatrix(adjGrade, adjStrength)
+                        matrixVals = EffectCompositor.combineColorMatrices(matrixVals, adjMatrix) ?: matrixVals
+                        colorFilter = ColorFilter.colorMatrix(ColorMatrix(matrixVals))
+                    }
+                }
+            }
 
             val (velDx, velDy) = KeyframeEvaluator.evaluateClipVelocityDelta(clip, project, currentTimeMs)
             val sourceTimeMs = KeyframeEvaluator.mapTimelineToSourceTimeMs(clip, currentTimeMs)
@@ -268,6 +291,7 @@ class HardwareRenderPipeline {
             // Contiguous bottom layers (VIDEO_SAMPLE, COLOR_BG, LIGHT) without masks/effects/motion-blur
             // can execute purely on the GLES20 surface pass while preserving exact z-order.
             val eligibleForGl = !encounteredComposeOnlyLayer &&
+                !hasAdjustmentAbove &&
                 _hardwareAccelerationEnabled.value &&
                 glSurfaceAttached &&
                 (clip.type == ClipType.VIDEO_SAMPLE || clip.type == ClipType.COLOR_BG) &&

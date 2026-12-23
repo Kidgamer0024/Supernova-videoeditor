@@ -65,6 +65,7 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PermMedia
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Stop
@@ -210,8 +211,8 @@ fun AddLayerDialog(
     audioSynthesizerEngine: AudioSynthesizerEngine? = null,
     isPlayingPreview: Boolean = false,
     currentPreviewTrackId: String? = null,
-    onOpenFullMusicLibrary: () -> Unit = {},
     onOpenVoiceRecorder: () -> Unit = {},
+    onOpenTextToSpeech: () -> Unit = {},
     onAutoCaptionAudio: () -> Unit = {},
     newgroundsTracks: List<NewgroundsTrack> = emptyList(),
     isNewgroundsLoading: Boolean = false,
@@ -474,7 +475,7 @@ fun AddLayerDialog(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 380.dp, max = 500.dp)
+                    .heightIn(min = 380.dp, max = if (inlineTool == AddSidePanelTool.DRAW) 590.dp else 500.dp)
                     .clickable(interactionSource = null, indication = null, onClick = {})
                     .testTag("add_layer_sheet"),
                 shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
@@ -558,7 +559,7 @@ fun AddLayerDialog(
                                     )
                                 }
                                 AddSidePanelTool.DRAW -> {
-                                    InlineDrawCreatorPane(
+                                    DrawingCanvasStudio(
                                         currentTimeMs = currentTimeMs,
                                         onAddDrawClip = { clip ->
                                             onAddClip(clip)
@@ -720,15 +721,16 @@ fun AddLayerDialog(
                                                     onDismiss()
                                                     onOpenVoiceRecorder()
                                                 },
+                                                onOpenTextToSpeech = {
+                                                    audioSynthesizerEngine?.stop()
+                                                    onDismiss()
+                                                    onOpenTextToSpeech()
+                                                },
                                                 onBrowseDeviceAudio = {
                                                     audioPickerLauncher.launch(arrayOf("audio/*"))
                                                 },
                                                 onBrowseAudioFolder = {
                                                     folderTreeLauncher.launch(null)
-                                                },
-                                                onOpenBuiltInLibrary = {
-                                                    audioSynthesizerEngine?.stop()
-                                                    onOpenFullMusicLibrary()
                                                 },
                                                 onAutoCaptionAudio = {
                                                     audioSynthesizerEngine?.stop()
@@ -1671,9 +1673,9 @@ private fun AudioCategoryContent(
     currentPreviewId: String?,
     onTogglePreview: (DeviceAudioItem) -> Unit,
     onOpenVoiceRecord: () -> Unit,
+    onOpenTextToSpeech: () -> Unit = {},
     onBrowseDeviceAudio: () -> Unit,
     onBrowseAudioFolder: () -> Unit,
-    onOpenBuiltInLibrary: () -> Unit = {},
     onAutoCaptionAudio: () -> Unit = {},
     newgroundsTracks: List<NewgroundsTrack> = emptyList(),
     isNewgroundsLoading: Boolean = false,
@@ -1784,6 +1786,34 @@ private fun AudioCategoryContent(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
+                                .clickable(onClick = onOpenTextToSpeech)
+                                .testTag("audio_tts_button")
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = palette.accentContainer,
+                                border = BorderStroke(1.dp, palette.accentPrimary.copy(alpha = 0.7f)),
+                                modifier = Modifier.size(56.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Default.RecordVoiceOver,
+                                        contentDescription = "Text to Speech",
+                                        tint = palette.onAccentContainer,
+                                        modifier = Modifier.size(25.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text("Text-Speech", color = palette.accentPrimary, fontSize = 11.sp)
+                        }
+                    }
+
+                    item {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .clickable(onClick = onBrowseDeviceAudio)
                                 .testTag("audio_browse_device_button")
                         ) {
@@ -1823,29 +1853,6 @@ private fun AudioCategoryContent(
                             }
                             Spacer(modifier = Modifier.height(6.dp))
                             Text("Audios Dir", color = palette.accentPrimary, fontSize = 11.sp)
-                        }
-                    }
-
-                    item {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .clickable(onClick = onOpenBuiltInLibrary)
-                                .testTag("audio_music_library_button")
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = palette.cardBg,
-                                border = BorderStroke(1.dp, palette.accentSecondary.copy(alpha = 0.55f)),
-                                modifier = Modifier.size(56.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Default.MusicNote, contentDescription = "Music Library", tint = palette.accentSecondary, modifier = Modifier.size(24.dp))
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text("Music", color = palette.textPrimary, fontSize = 11.sp)
                         }
                     }
 
@@ -3143,71 +3150,6 @@ private fun InlineTextCreatorPane(
             Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(6.dp))
             Text("Add Text Layer", fontWeight = FontWeight.Bold)
-        }
-    }
-}
-
-@Composable
-private fun InlineDrawCreatorPane(
-    currentTimeMs: Long,
-    onAddDrawClip: (ClipItem) -> Unit
-) {
-    val palette = studioPalette()
-    var brushColor by remember { mutableLongStateOf(0xFF10E878L) }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Text("Vector Draw Overlay", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-        Text(
-            text = "Creates an editable vector stroke overlay positioned above your active video frame.",
-            color = palette.textMuted,
-            fontSize = 12.sp
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            listOf(0xFF10E878L, 0xFF00E5FFL, 0xFFFFFFFFL, 0xFFFFB020L, 0xFFA855F7L).forEach { col ->
-                Surface(
-                    shape = CircleShape,
-                    color = Color(col),
-                    border = BorderStroke(if (brushColor == col) 2.dp else 1.dp, if (brushColor == col) palette.accentPrimary else palette.border),
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clickable { brushColor = col }
-                ) {}
-            }
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        Button(
-            onClick = {
-                onAddDrawClip(
-                    ClipItem(
-                        title = "Vector Brush Layer",
-                        type = ClipType.SHAPE,
-                        startTimeMs = currentTimeMs,
-                        durationMs = 5000L,
-                        shapeConfig = ShapeConfig(
-                            type = ShapeType.ARC,
-                            fillColor = 0x00000000,
-                            strokeColor = brushColor,
-                            strokeWidth = 10f
-                        )
-                    )
-                )
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(44.dp)
-                .testTag("confirm_inline_draw_button"),
-            colors = ButtonDefaults.buttonColors(containerColor = palette.accentPrimary, contentColor = palette.onAccentPrimary),
-            shape = RoundedCornerShape(10.dp)
-        ) {
-            Icon(Icons.Default.Draw, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("Add Draw Layer", fontWeight = FontWeight.Bold)
         }
     }
 }

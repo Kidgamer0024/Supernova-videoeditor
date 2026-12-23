@@ -22,7 +22,6 @@ import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Hd
 import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.ViewQuilt
 import androidx.compose.material3.Button
@@ -86,7 +85,6 @@ fun LibraryHubDialog(
     mainVideoTrackId: String,
     currentTimeMs: Long,
     onOpenMarketplace: () -> Unit,
-    onOpenMusicLibrary: () -> Unit,
     onOpenEffectLibrary: () -> Unit = {},
     onInsertStockClip: (ClipItem) -> Unit,
     onDismiss: () -> Unit
@@ -131,7 +129,7 @@ fun LibraryHubDialog(
                 }
 
                 Text(
-                    text = "Import templates, LUT presets, royalty-free tracks, or instant stock B-roll.",
+                    text = "Import templates, LUT presets, effects, or instant stock B-roll.",
                     style = MaterialTheme.typography.bodySmall,
                     color = palette.textMuted,
                     fontSize = 11.sp
@@ -189,34 +187,6 @@ fun LibraryHubDialog(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Effects Library (${com.kidgamer0022.supernova.data.EffectCatalog.allPresets.size} FX)", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                             Text("Filters, blur, lighting, glitch, retro, motion & framing", color = palette.textSecondary, fontSize = 11.sp)
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Surface(
-                    color = palette.surfaceVariant,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, palette.accentTertiary.copy(alpha = 0.6f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable {
-                            onDismiss()
-                            onOpenMusicLibrary()
-                        }
-                        .testTag("library_open_music_button")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(Icons.Default.MusicNote, contentDescription = null, tint = palette.accentTertiary)
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Music & Soundtracks", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                            Text("Preview & drop beat-synced audio stems onto timeline", color = palette.textSecondary, fontSize = 11.sp)
                         }
                     }
                 }

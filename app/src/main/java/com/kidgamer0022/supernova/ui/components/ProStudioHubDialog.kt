@@ -127,6 +127,7 @@ fun ProStudioHubDialog(
     onSnapClipToBeatMs: (String, Long) -> Unit,
     initialTab: ProHubTab = ProHubTab.CANVAS,
     singleTabMode: Boolean = false,
+    onOpenBuiltInTts: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -563,6 +564,26 @@ fun ProStudioHubDialog(
                             }
 
                             HorizontalDivider(color = palette.divider)
+
+                            if (onOpenBuiltInTts != null) {
+                                Button(
+                                    onClick = {
+                                        onDismiss()
+                                        onOpenBuiltInTts()
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = palette.accentPrimary,
+                                        contentColor = palette.onAccentPrimary
+                                    ),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("pro_hub_open_builtin_tts")
+                                ) {
+                                    Text("Open Built-in Text-to-Speech Studio", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                }
+                            }
 
                             Text("ElevenLabs Text-to-Speech & Sound Effects", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                             if (!elevenConfigured) {

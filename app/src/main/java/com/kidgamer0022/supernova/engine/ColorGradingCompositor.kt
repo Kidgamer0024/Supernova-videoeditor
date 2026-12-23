@@ -16,6 +16,21 @@ object ColorGradingCompositor {
         return ColorFilter.colorMatrix(matrix)
     }
 
+    fun createWeightedColorMatrix(settings: ColorGradingSettings, strength: Float): FloatArray {
+        val s = strength.coerceIn(0f, 1f)
+        val full = createColorMatrix(settings).values
+        if (s >= 0.999f) return full
+        val identity = floatArrayOf(
+            1f, 0f, 0f, 0f, 0f,
+            0f, 1f, 0f, 0f, 0f,
+            0f, 0f, 1f, 0f, 0f,
+            0f, 0f, 0f, 1f, 0f
+        )
+        return FloatArray(20) { idx ->
+            identity[idx] + (full[idx] - identity[idx]) * s
+        }
+    }
+
     fun createColorMatrix(settings: ColorGradingSettings): ColorMatrix {
         val cm = ColorMatrix()
 

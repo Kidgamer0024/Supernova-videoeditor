@@ -32,7 +32,9 @@ import com.kidgamer0022.supernova.engine.PlaybackEngine
 import com.kidgamer0022.supernova.engine.SeamlessLoopMode
 import com.kidgamer0022.supernova.model.ClipType
 import com.kidgamer0022.supernova.model.TransitionType
+import com.kidgamer0022.supernova.engine.NativeTextToSpeechEngine
 import com.kidgamer0022.supernova.engine.RecordedVoiceOver
+import com.kidgamer0022.supernova.engine.SynthesizedSpeechResult
 import com.kidgamer0022.supernova.engine.VideoExporter
 import com.kidgamer0022.supernova.engine.VoiceOverRecorderEngine
 import com.kidgamer0022.supernova.engine.gpu.HardwareRenderPipeline
@@ -146,6 +148,7 @@ class EditorViewModel(
     val playbackEngine = PlaybackEngine(viewModelScope)
     val audioSynthesizerEngine = AudioSynthesizerEngine(viewModelScope)
     val voiceOverRecorderEngine = VoiceOverRecorderEngine(viewModelScope)
+    val nativeTextToSpeechEngine = NativeTextToSpeechEngine()
     val renderPipeline = HardwareRenderPipeline()
 
     val hardwareAccelerationEnabled: StateFlow<Boolean> = renderPipeline.hardwareAccelerationEnabled
@@ -379,6 +382,10 @@ class EditorViewModel(
     // Voice-over Sheet State
     private val _showVoiceOverSheet = MutableStateFlow(false)
     val showVoiceOverSheet: StateFlow<Boolean> = _showVoiceOverSheet.asStateFlow()
+
+    // Text-to-Speech Sheet State
+    private val _showTextToSpeechSheet = MutableStateFlow(false)
+    val showTextToSpeechSheet: StateFlow<Boolean> = _showTextToSpeechSheet.asStateFlow()
 
     // Bottom Editing Dock & FX Browser Sheet/Dialog States
     private val _showLibraryHubSheet = MutableStateFlow(false)
@@ -2039,6 +2046,43 @@ class EditorViewModel(
         syncCurrentProjectToCloud()
     }
 
+    // --- TEXT-TO-SPEECH ACTIONS ---
+    fun setShowTextToSpeechSheet(show: Boolean) {
+        _showTextToSpeechSheet.value = show
+        if (show) {
+            playbackEngine.pause()
+            audioSynthesizerEngine.stop()
+        } else {
+            nativeTextToSpeechEngine.stopPreview()
+        }
+    }
+
+    fun importSynthesizedTtsToTimeline(
+        result: SynthesizedSpeechResult
+    ) {
+        val playhead = playbackEngine.currentTimeMs.value
+        val cur = currentProject.value
+        val audioTrackId = cur.tracks.firstOrNull { it.type == TrackType.AUDIO }?.id ?: ""
+        val audioClip = ClipItem(
+            trackId = audioTrackId,
+            title = result.title,
+            type = ClipType.AUDIO,
+            mediaUri = result.uriString,
+            colorHex = 0xFF00BFA5,
+            startTimeMs = playhead,
+            durationMs = result.durationMs.coerceAtLeast(1000L),
+            volume = 1.0f,
+            waveformSamples = result.waveformSamples
+        )
+        repository.addClipToTrack(audioTrackId, audioClip)
+
+        playbackEngine.setDuration(currentProject.value.durationMs)
+        playbackEngine.seek(playhead)
+        setShowTextToSpeechSheet(false)
+        _undoToastMessage.value = "Added speech audio to timeline"
+        syncCurrentProjectToCloud()
+    }
+
     // --- BOTTOM DOCK MODAL CONTROLS & ACTIONS ---
     fun setShowLibraryHub(show: Boolean) {
         _showLibraryHubSheet.value = show
@@ -2900,6 +2944,33 @@ class EditorViewModel(
         syncCurrentProjectToCloud()
     }
 
+    fun updateClipColorGradingById(clipId: String, grading: ColorGradingSettings) {
+        repository.setColorGradingSettings(clipId, grading, playbackEngine.currentTimeMs.value)
+        syncCurrentProjectToCloud()
+    }
+
+    fun updateClipEffectsById(clipId: String, effects: List<VideoEffect>) {
+        repository.updateClip(clipId, "Edit Adjustment Effects", coalesceIntervalMs = 200L) { clip ->
+            clip.copy(effects = effects)
+        }
+        syncCurrentProjectToCloud()
+    }
+
+    fun updateClipOpacityById(clipId: String, opacity: Float) {
+        val safeOpacity = opacity.coerceIn(0f, 1f)
+        repository.updateClip(clipId, "Edit Adjustment Strength", coalesceIntervalMs = 200L) { clip ->
+            clip.copy(baseTransform = clip.baseTransform.copy(opacity = safeOpacity))
+        }
+        syncCurrentProjectToCloud()
+    }
+
+    fun updateClipColorHexById(clipId: String, colorHex: Long) {
+        repository.updateClip(clipId, "Edit Adjustment Tint") { clip ->
+            clip.copy(colorHex = colorHex)
+        }
+        syncCurrentProjectToCloud()
+    }
+
     fun updateClipMotionBlur(clipId: String, motionBlur: MotionBlurConfig) {
         repository.updateClipMotionBlur(clipId, motionBlur)
         _undoToastMessage.value = if (motionBlur.enabled) {
@@ -3708,6 +3779,7 @@ class EditorViewModel(
         renderPipeline.release()
         audioSynthesizerEngine.release()
         voiceOverRecorderEngine.release()
+        nativeTextToSpeechEngine.shutdown()
     }
 
     private companion object {

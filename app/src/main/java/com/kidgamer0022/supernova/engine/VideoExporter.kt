@@ -374,7 +374,8 @@ object VideoExporter {
             canvas.translate(-canvasW / 2f - activeCamera.panX * scaleRef, -canvasH / 2f - activeCamera.panY * scaleRef)
         }
 
-        for (clip in activeClips) {
+        val defaultGrading = com.kidgamer0022.supernova.model.ColorGradingSettings()
+        for ((clipIdx, clip) in activeClips.withIndex()) {
             if (clip.type == ClipType.AUDIO || clip.type == ClipType.NULL_OBJECT || clip.type == ClipType.CAMERA) continue
             val transform = KeyframeEvaluator.evaluateClipWorldTransform(clip, project, timeMs)
             val baseOpacity = transform.opacity.coerceIn(0f, 1f)
@@ -415,8 +416,29 @@ object VideoExporter {
                 ClipType.TEXT -> (canvasW * 0.78f) to (canvasH * 0.28f)
                 else -> canvasW.toFloat() to canvasH.toFloat()
             }
+
+            var adjColorMatrix: FloatArray? = null
+            val adjEffects = mutableListOf<VideoEffect>()
+            if (clip.type != ClipType.ADJUSTMENT) {
+                for (upperIdx in (clipIdx + 1) until activeClips.size) {
+                    val adjClip = activeClips[upperIdx]
+                    if (adjClip.type != ClipType.ADJUSTMENT) continue
+                    val adjT = KeyframeEvaluator.evaluateClipWorldTransform(adjClip, project, timeMs)
+                    val adjGrade = KeyframeEvaluator.evaluateColorGrading(adjClip, defaultGrading, timeMs)
+                    val adjStrength = (adjT.opacity * adjGrade.opacity).coerceIn(0f, 1f)
+                    if (adjStrength <= 0.004f) continue
+                    if (adjGrade != defaultGrading) {
+                        val adjM = ColorGradingCompositor.createWeightedColorMatrix(adjGrade, adjStrength)
+                        adjColorMatrix = if (adjColorMatrix == null) adjM else EffectCompositor.combineColorMatrices(adjColorMatrix, adjM)
+                    }
+                    adjClip.effects.filter { it.isEnabled }.forEach { fx ->
+                        adjEffects.add(fx.copy(intensity = fx.intensity * adjStrength))
+                    }
+                }
+            }
+            val effectiveEffects = if (adjEffects.isEmpty()) clip.effects else clip.effects + adjEffects
             val fxMod = EffectCompositor.evaluateClipModulation(
-                effects = clip.effects,
+                effects = effectiveEffects,
                 clipLocalMs = clipLocalMs,
                 globalTimeMs = timeMs,
                 canvasW = clipBoundW,
@@ -454,7 +476,10 @@ object VideoExporter {
             val opacity = (baseOpacity * trAlpha * clipGrading.opacity.coerceIn(0f, 1f) * maskOpacityMult).coerceIn(0f, 1f)
 
             val baseCm = ColorGradingCompositor.createColorMatrix(clipGrading).values
-            val combinedCm = EffectCompositor.combineColorMatrices(baseCm, fxMod.combinedColorMatrix) ?: baseCm
+            val withAdjCm = if (adjColorMatrix != null) {
+                EffectCompositor.combineColorMatrices(baseCm, adjColorMatrix) ?: baseCm
+            } else baseCm
+            val combinedCm = EffectCompositor.combineColorMatrices(withAdjCm, fxMod.combinedColorMatrix) ?: withAdjCm
             val colorFilter = ColorMatrixColorFilter(ColorMatrix(combinedCm))
 
             var transientRetrieverBmp: Bitmap? = null
@@ -659,7 +684,36 @@ object VideoExporter {
                             clipLocalTimeMs = (timeMs - clip.startTimeMs).coerceAtLeast(0L)
                         )
                     }
-                    ClipType.ADJUSTMENT, ClipType.AUDIO, ClipType.NULL_OBJECT, ClipType.CAMERA -> {
+                    ClipType.ADJUSTMENT -> {
+                        val washAlpha = if (clip.blendMode != ClipBlendMode.NORMAL) {
+                            (0.24f * subOpacity).coerceIn(0f, 1f)
+                        } else {
+                            (0.04f * subOpacity).coerceIn(0f, 1f)
+                        }
+                        if (washAlpha > 0.002f) {
+                            val washPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                color = clip.colorHex.toInt()
+                                alpha = (washAlpha * 255).roundToInt().coerceIn(0, 255)
+                            }
+                            canvas.drawRect(-canvasW / 2f, -canvasH / 2f, canvasW / 2f, canvasH / 2f, washPaint)
+                        }
+                        val vig = (clipGrading.vignette / 100f).coerceIn(0f, 1f) * subOpacity
+                        if (vig > 0.01f) {
+                            val r = maxOf(canvasW, canvasH) * 0.72f
+                            val vigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                shader = RadialGradient(
+                                    0f,
+                                    0f,
+                                    r.coerceAtLeast(1f),
+                                    Color.TRANSPARENT,
+                                    Color.argb((vig * 217f).roundToInt().coerceIn(0, 230), 0, 0, 0),
+                                    Shader.TileMode.CLAMP
+                                )
+                            }
+                            canvas.drawRect(-canvasW / 2f, -canvasH / 2f, canvasW / 2f, canvasH / 2f, vigPaint)
+                        }
+                    }
+                    ClipType.AUDIO, ClipType.NULL_OBJECT, ClipType.CAMERA -> {
                     }
                 }
             }

@@ -91,6 +91,7 @@ import com.kidgamer0022.supernova.ui.components.Add3DModelDialog
 import com.kidgamer0022.supernova.ui.components.AddLayerDialog
 import com.kidgamer0022.supernova.ui.components.AddLayerTab
 import com.kidgamer0022.supernova.ui.components.AddSidePanelTool
+import com.kidgamer0022.supernova.ui.components.AdjustmentLayerEditDialog
 import com.kidgamer0022.supernova.ui.components.AiColorizeDialog
 import com.kidgamer0022.supernova.ui.components.AiCreatorSuiteDialog
 import com.kidgamer0022.supernova.ui.components.AiSuiteTab
@@ -112,7 +113,6 @@ import com.kidgamer0022.supernova.ui.components.NullObjectEditDialog
 import com.kidgamer0022.supernova.ui.components.ShapeLayerEditDialog
 import com.kidgamer0022.supernova.ui.components.Model3DEditorPanel
 import com.kidgamer0022.supernova.ui.components.MoveTransformPanel
-import com.kidgamer0022.supernova.ui.components.MusicLibrarySheet
 import com.kidgamer0022.supernova.ui.components.OpticalFiltersDialog
 import com.kidgamer0022.supernova.ui.components.ProHubTab
 import com.kidgamer0022.supernova.ui.components.ProStudioHubDialog
@@ -123,6 +123,7 @@ import com.kidgamer0022.supernova.ui.components.ScopesVisualizer
 import com.kidgamer0022.supernova.ui.components.SettingsDialog
 import com.kidgamer0022.supernova.ui.components.SplitIntoPartsDialog
 import com.kidgamer0022.supernova.ui.components.TextEditorPanel
+import com.kidgamer0022.supernova.ui.components.TextToSpeechSheet
 import com.kidgamer0022.supernova.ui.components.ThemePickerDialog
 import com.kidgamer0022.supernova.ui.components.TimelineView
 import com.kidgamer0022.supernova.ui.components.TransitionsPanelDialog
@@ -192,9 +193,6 @@ fun EditorScreen(
     val showVolumeDialog by viewModel.showVolumeDialog.collectAsState()
     val showAnimationsDialog by viewModel.showAnimationsDialog.collectAsState()
     val showFiltersDialog by viewModel.showFiltersDialog.collectAsState()
-    val showMusicLibrarySheet by viewModel.showMusicLibrarySheet.collectAsState()
-    val musicTracks by viewModel.musicTracks.collectAsState()
-    val musicPreviewProgress by viewModel.audioSynthesizerEngine.previewProgress.collectAsState()
     val newgroundsTracks by viewModel.newgroundsTracks.collectAsState()
     val isNewgroundsLoading by viewModel.isNewgroundsLoading.collectAsState()
     val newgroundsError by viewModel.newgroundsError.collectAsState()
@@ -217,13 +215,15 @@ fun EditorScreen(
                 ClipType.LIGHT -> viewModel.openLightStudioForClip(target.id)
                 ClipType.NULL_OBJECT,
                 ClipType.CAMERA,
-                ClipType.SHAPE -> editingLayerClipId = target.id
+                ClipType.SHAPE,
+                ClipType.ADJUSTMENT -> editingLayerClipId = target.id
                 else -> Unit
             }
         }
     }
 
     val showVoiceOverSheet by viewModel.showVoiceOverSheet.collectAsState()
+    val showTextToSpeechSheet by viewModel.showTextToSpeechSheet.collectAsState()
     val studioSettings by StudioSettingsManager.settings.collectAsStateWithLifecycle()
     val isSimpleUi = studioSettings.editorUiMode == EditorUiMode.SIMPLE
     val isProfessionalUi = studioSettings.editorUiMode == EditorUiMode.PROFESSIONAL
@@ -1342,13 +1342,13 @@ fun EditorScreen(
                 audioSynthesizerEngine = viewModel.audioSynthesizerEngine,
                 isPlayingPreview = isPlayingMusicPreview,
                 currentPreviewTrackId = currentMusicPreviewTrackId,
-                onOpenFullMusicLibrary = {
-                    viewModel.setShowAddLayer(false)
-                    viewModel.setShowMusicLibrary(true)
-                },
                 onOpenVoiceRecorder = {
                     viewModel.setShowAddLayer(false)
                     viewModel.setShowVoiceOverSheet(true)
+                },
+                onOpenTextToSpeech = {
+                    viewModel.setShowAddLayer(false)
+                    viewModel.setShowTextToSpeechSheet(true)
                 },
                 onAutoCaptionAudio = {
                     viewModel.setShowAddLayer(false)
@@ -1392,22 +1392,6 @@ fun EditorScreen(
                 onOpenAiImage = {
                     viewModel.setShowAddLayer(false)
                     activeAiSuiteTab = AiSuiteTab.IMAGE
-                }
-            )
-        }
-
-        if (showMusicLibrarySheet) {
-            MusicLibrarySheet(
-                tracks = musicTracks,
-                isPlayingPreview = isPlayingMusicPreview,
-                currentPreviewTrackId = currentMusicPreviewTrackId,
-                previewProgress = musicPreviewProgress,
-                onPlayPreview = { track -> viewModel.playMusicPreview(track) },
-                onStopPreview = { viewModel.stopMusicPreview() },
-                onImportTrack = { track -> viewModel.importMusicTrackToTimeline(track) },
-                onDismiss = {
-                    viewModel.stopMusicPreview()
-                    viewModel.setShowMusicLibrary(false)
                 }
             )
         }
@@ -1541,6 +1525,7 @@ fun EditorScreen(
                 onSelectClip = { id -> viewModel.selectClip(id) },
                 onCopyMotionFromClip = { fromId, toId -> viewModel.copyMotionKeyframes(fromId, toId) },
                 onSnapClipToBeatMs = { id, beatMs -> viewModel.snapClipStartToTime(id, beatMs) },
+                onOpenBuiltInTts = { viewModel.setShowTextToSpeechSheet(true) },
                 onDismiss = { activeProHubTab = null }
             )
         }
@@ -1616,6 +1601,17 @@ fun EditorScreen(
                 },
                 onDismiss = { viewModel.setShowVoiceOverSheet(false) },
                 audioSynthesizerEngine = viewModel.audioSynthesizerEngine
+            )
+        }
+
+        if (showTextToSpeechSheet) {
+            TextToSpeechSheet(
+                ttsEngine = viewModel.nativeTextToSpeechEngine,
+                playheadTimeMs = viewModel.playbackEngine.currentTimeMs.value,
+                onSynthesizedToTimeline = { result ->
+                    viewModel.importSynthesizedTtsToTimeline(result)
+                },
+                onDismiss = { viewModel.setShowTextToSpeechSheet(false) }
             )
         }
 
@@ -1704,6 +1700,25 @@ fun EditorScreen(
                         clip = editLayerTarget,
                         onUpdateShapeConfig = { cfg -> viewModel.updateShapeConfig(editLayerTarget.id, cfg) },
                         onUpdateBlendMode = { mode -> viewModel.updateClipBlendMode(editLayerTarget.id, mode) },
+                        onDismiss = { editingLayerClipId = null }
+                    )
+                }
+                ClipType.ADJUSTMENT -> {
+                    AdjustmentLayerEditDialog(
+                        clip = editLayerTarget,
+                        onUpdateColorGrading = { grading -> viewModel.updateClipColorGradingById(editLayerTarget.id, grading) },
+                        onUpdateEffects = { fx -> viewModel.updateClipEffectsById(editLayerTarget.id, fx) },
+                        onUpdateBlendMode = { mode -> viewModel.updateClipBlendMode(editLayerTarget.id, mode) },
+                        onUpdateOpacity = { op -> viewModel.updateClipOpacityById(editLayerTarget.id, op) },
+                        onUpdateColorHex = { col -> viewModel.updateClipColorHexById(editLayerTarget.id, col) },
+                        onOpenFullColorGrading = {
+                            viewModel.selectClip(editLayerTarget.id)
+                            viewModel.setToolTab(EditorToolTab.COLOR_GRADING)
+                        },
+                        onOpenEffectsLibrary = {
+                            viewModel.selectClip(editLayerTarget.id)
+                            viewModel.setShowEffectLibrary(true)
+                        },
                         onDismiss = { editingLayerClipId = null }
                     )
                 }

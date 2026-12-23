@@ -23,17 +23,22 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ControlCamera
+import androidx.compose.material.icons.filled.FilterVintage
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -59,10 +64,14 @@ import com.kidgamer0022.supernova.model.CameraMotionPreset
 import com.kidgamer0022.supernova.model.ClipBlendMode
 import com.kidgamer0022.supernova.model.ClipItem
 import com.kidgamer0022.supernova.model.ClipType
+import com.kidgamer0022.supernova.model.ColorGradingSettings
+import com.kidgamer0022.supernova.model.EffectType
+import com.kidgamer0022.supernova.model.LutPreset
 import com.kidgamer0022.supernova.model.NullConfig
 import com.kidgamer0022.supernova.model.NullMarkerStyle
 import com.kidgamer0022.supernova.model.Project
 import com.kidgamer0022.supernova.model.ShapeConfig
+import com.kidgamer0022.supernova.model.VideoEffect
 import com.kidgamer0022.supernova.ui.theme.studioPalette
 import java.util.Locale
 
@@ -70,7 +79,8 @@ fun ClipType.isQuickEditableRigOrGraphic(): Boolean =
     this == ClipType.LIGHT ||
         this == ClipType.NULL_OBJECT ||
         this == ClipType.CAMERA ||
-        this == ClipType.SHAPE
+        this == ClipType.SHAPE ||
+        this == ClipType.ADJUSTMENT
 
 @Composable
 private fun LayerEditDialogShell(
@@ -495,6 +505,311 @@ fun ShapeLayerEditDialog(
             onUpdateBlendMode = onUpdateBlendMode
         )
         Spacer(modifier = Modifier.height(2.dp))
+    }
+}
+
+@Composable
+fun AdjustmentLayerEditDialog(
+    clip: ClipItem,
+    onUpdateColorGrading: (ColorGradingSettings) -> Unit,
+    onUpdateEffects: (List<VideoEffect>) -> Unit,
+    onUpdateBlendMode: (ClipBlendMode) -> Unit,
+    onUpdateOpacity: (Float) -> Unit,
+    onUpdateColorHex: (Long) -> Unit,
+    onOpenFullColorGrading: () -> Unit,
+    onOpenEffectsLibrary: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = studioPalette()
+    val cg = clip.colorGrading
+    val currentOpacity = clip.baseTransform.opacity.coerceIn(0f, 1f)
+
+    LayerEditDialogShell(
+        title = "Edit Adjustment Layer",
+        subtitle = clip.title,
+        icon = Icons.Default.FilterVintage,
+        dialogTestTag = "adjustment_edit_dialog",
+        onReset = {
+            onUpdateColorGrading(ColorGradingSettings())
+            onUpdateEffects(emptyList())
+            onUpdateBlendMode(ClipBlendMode.NORMAL)
+            onUpdateOpacity(1f)
+        },
+        onDismiss = onDismiss
+    ) {
+        Text("Look / LUT Preset", color = palette.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(LutPreset.entries, key = { it.name }) { preset ->
+                val sel = preset == cg.lutPreset
+                Surface(
+                    color = if (sel) palette.accentPrimary else palette.cardBg,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, if (sel) palette.accentPrimary else Color(preset.previewColor).copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onUpdateColorGrading(cg.copy(lutPreset = preset)) }
+                        .testTag("adj_lut_${preset.name.lowercase()}")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(Color(preset.previewColor))
+                        )
+                        Text(
+                            text = preset.displayName,
+                            color = if (sel) palette.onAccentPrimary else palette.textSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        }
+
+        if (cg.lutPreset != LutPreset.NONE) {
+            LayerEditSliderRow(
+                label = "LUT Mix",
+                value = cg.lutIntensity,
+                range = 0f..1f,
+                display = "${(cg.lutIntensity * 100).toInt()}%",
+                onValueChange = { onUpdateColorGrading(cg.copy(lutIntensity = it)) }
+            )
+        }
+
+        LayerEditSliderRow(
+            label = "Strength",
+            value = currentOpacity,
+            range = 0f..1f,
+            display = "${(currentOpacity * 100).toInt()}%",
+            onValueChange = onUpdateOpacity
+        )
+
+        HorizontalDivider(color = palette.divider)
+        Text("Color & Tone Adjustments", color = palette.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+
+        LayerEditSliderRow(
+            label = "Exposure",
+            value = cg.exposure,
+            range = -2f..2f,
+            display = String.format(Locale.US, "%+.2f", cg.exposure),
+            onValueChange = { onUpdateColorGrading(cg.copy(exposure = it)) }
+        )
+        LayerEditSliderRow(
+            label = "Contrast",
+            value = cg.contrast,
+            range = 0.5f..2.0f,
+            display = String.format(Locale.US, "%.2fx", cg.contrast),
+            onValueChange = { onUpdateColorGrading(cg.copy(contrast = it)) }
+        )
+        LayerEditSliderRow(
+            label = "Saturation",
+            value = cg.saturation,
+            range = 0f..2.0f,
+            display = "${(cg.saturation * 100).toInt()}%",
+            onValueChange = { onUpdateColorGrading(cg.copy(saturation = it)) }
+        )
+        LayerEditSliderRow(
+            label = "Vibrance",
+            value = cg.vibrance,
+            range = -100f..100f,
+            display = "${cg.vibrance.toInt()}",
+            onValueChange = { onUpdateColorGrading(cg.copy(vibrance = it)) }
+        )
+        LayerEditSliderRow(
+            label = "Temp",
+            value = cg.temperature,
+            range = -100f..100f,
+            display = "${cg.temperature.toInt()}",
+            onValueChange = { onUpdateColorGrading(cg.copy(temperature = it)) }
+        )
+        LayerEditSliderRow(
+            label = "Tint",
+            value = cg.tint,
+            range = -100f..100f,
+            display = "${cg.tint.toInt()}",
+            onValueChange = { onUpdateColorGrading(cg.copy(tint = it)) }
+        )
+        LayerEditSliderRow(
+            label = "Highlights",
+            value = cg.highlights,
+            range = -100f..100f,
+            display = "${cg.highlights.toInt()}",
+            onValueChange = { onUpdateColorGrading(cg.copy(highlights = it)) }
+        )
+        LayerEditSliderRow(
+            label = "Shadows",
+            value = cg.shadows,
+            range = -100f..100f,
+            display = "${cg.shadows.toInt()}",
+            onValueChange = { onUpdateColorGrading(cg.copy(shadows = it)) }
+        )
+        LayerEditSliderRow(
+            label = "Vignette",
+            value = cg.vignette,
+            range = 0f..100f,
+            display = "${cg.vignette.toInt()}%",
+            onValueChange = { onUpdateColorGrading(cg.copy(vignette = it)) }
+        )
+
+        HorizontalDivider(color = palette.divider)
+        Text("Adjustment Layer Effects", color = palette.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+
+        val quickEffectTypes = listOf(
+            EffectType.GLOW,
+            EffectType.CHROMATIC_ABERRATION,
+            EffectType.FILM_GRAIN,
+            EffectType.SCANLINES,
+            EffectType.MOTION_BLUR,
+            EffectType.WAVE_WARP,
+            EffectType.CAMERA_SHAKE
+        )
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(quickEffectTypes, key = { it.name }) { fxType ->
+                val activeFx = clip.effects.firstOrNull { it.type == fxType && it.isEnabled }
+                val isOn = activeFx != null
+                Surface(
+                    color = if (isOn) palette.accentPrimary else palette.cardBg,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, if (isOn) palette.accentPrimary else palette.border),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            val next = if (isOn) {
+                                clip.effects.filterNot { it.type == fxType }
+                            } else {
+                                clip.effects + VideoEffect(
+                                    type = fxType,
+                                    kernel = fxType.toKernel(),
+                                    customName = fxType.displayName,
+                                    category = fxType.category,
+                                    intensity = 0.5f,
+                                    isEnabled = true
+                                )
+                            }
+                            onUpdateEffects(next)
+                        }
+                        .testTag("adj_fx_toggle_${fxType.name.lowercase()}")
+                ) {
+                    Text(
+                        text = fxType.displayName,
+                        color = if (isOn) palette.onAccentPrimary else palette.textSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                    )
+                }
+            }
+        }
+
+        clip.effects.filter { it.isEnabled }.forEach { fx ->
+            LayerEditSliderRow(
+                label = (fx.customName?.ifBlank { null } ?: fx.type.displayName).take(10),
+                value = fx.intensity,
+                range = 0f..1.5f,
+                display = "${(fx.intensity * 100).toInt()}%",
+                onValueChange = { newVal ->
+                    onUpdateEffects(
+                        clip.effects.map { item ->
+                            if (item.id == fx.id) item.copy(intensity = newVal) else item
+                        }
+                    )
+                }
+            )
+        }
+
+        HorizontalDivider(color = palette.divider)
+        Text("Blend Mode & Tint Wash", color = palette.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(ClipBlendMode.entries, key = { it.name }) { mode ->
+                val sel = mode == clip.blendMode
+                Surface(
+                    color = if (sel) palette.accentPrimary else palette.cardBg,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, if (sel) palette.accentPrimary else palette.border),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onUpdateBlendMode(mode) }
+                        .testTag("adj_blend_${mode.name.lowercase()}")
+                ) {
+                    Text(
+                        text = mode.label,
+                        color = if (sel) palette.onAccentPrimary else palette.textSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                    )
+                }
+            }
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text("Wash Tint", color = palette.textSecondary, fontSize = 11.sp, modifier = Modifier.width(66.dp))
+            listOf(0xFF00E5FFL, 0xFFFFB020L, 0xFFFF3366L, 0xFFA855F7L, 0xFF10E878L, 0xFFFFFFFFL).forEach { col ->
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(Color(col))
+                        .border(
+                            width = if (clip.colorHex == col) 2.5.dp else 1.dp,
+                            color = if (clip.colorHex == col) palette.accentPrimary else palette.border,
+                            shape = CircleShape
+                        )
+                        .clickable { onUpdateColorHex(col) }
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                onClick = {
+                    onDismiss()
+                    onOpenFullColorGrading()
+                },
+                border = BorderStroke(1.dp, palette.accentPrimary.copy(alpha = 0.7f)),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("adj_open_full_grading")
+            ) {
+                Icon(Icons.Default.Palette, contentDescription = null, tint = palette.accentPrimary, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Color Curves", color = palette.accentPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+            OutlinedButton(
+                onClick = {
+                    onDismiss()
+                    onOpenEffectsLibrary()
+                },
+                border = BorderStroke(1.dp, palette.accentSecondary.copy(alpha = 0.7f)),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("adj_open_fx_library")
+            ) {
+                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = palette.accentSecondary, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("All Effects", color = palette.accentSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+        }
     }
 }
 

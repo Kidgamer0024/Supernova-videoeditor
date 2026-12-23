@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
+import android.graphics.BlurMaskFilter
 import android.graphics.Camera
 import android.graphics.Canvas
 import android.graphics.Color
@@ -438,22 +439,23 @@ object VideoExporter {
                 masterFallback = project.masterColorGrading,
                 currentTimeMs = timeMs
             )
-            val opacity = (baseOpacity * trAlpha * clipGrading.opacity.coerceIn(0f, 1f)).coerceIn(0f, 1f)
-
-            val baseCm = ColorGradingCompositor.createColorMatrix(clipGrading).values
-            val combinedCm = EffectCompositor.combineColorMatrices(baseCm, fxMod.combinedColorMatrix) ?: baseCm
-            val colorFilter = ColorMatrixColorFilter(ColorMatrix(combinedCm))
-
-            val enabledMask = clip.masks.firstOrNull { it.isEnabled }
-            val evaluatedMask = enabledMask?.let { mask ->
+            val enabledMasks = clip.masks.filter { it.isEnabled }
+            val evaluatedMasks = enabledMasks.map { mask ->
                 MaskCompositor.evaluateMask(
                     mask = mask,
                     currentTimeMs = timeMs,
                     clipStartTimeMs = clip.startTimeMs,
                     clipWidth = clipBoundW,
-                    clipHeight = clipBoundH
+                    clipHeight = clipBoundH,
+                    paramScale = scaleRef
                 )
             }
+            val maskOpacityMult = evaluatedMasks.fold(1f) { acc, m -> acc * m.opacity.coerceIn(0f, 1f) }
+            val opacity = (baseOpacity * trAlpha * clipGrading.opacity.coerceIn(0f, 1f) * maskOpacityMult).coerceIn(0f, 1f)
+
+            val baseCm = ColorGradingCompositor.createColorMatrix(clipGrading).values
+            val combinedCm = EffectCompositor.combineColorMatrices(baseCm, fxMod.combinedColorMatrix) ?: baseCm
+            val colorFilter = ColorMatrixColorFilter(ColorMatrix(combinedCm))
 
             var transientRetrieverBmp: Bitmap? = null
             val resolvedClipVideoBmp: Bitmap? = if (clip.type == ClipType.VIDEO_SAMPLE) {
@@ -678,13 +680,22 @@ object VideoExporter {
                     canvas.saveLayer(-clipBoundW * layerBoundMult, -clipBoundH * layerBoundMult, clipBoundW * layerBoundMult, clipBoundH * layerBoundMult, blendLayerPaint)
                 } else -1
 
-                if (evaluatedMask != null) {
-                    canvas.save()
-                    canvas.translate(evaluatedMask.positionX * scaleRef, evaluatedMask.positionY * scaleRef)
-                    canvas.rotate(evaluatedMask.rotation)
-                    canvas.clipPath(evaluatedMask.path.asAndroidPath())
-                    canvas.rotate(-evaluatedMask.rotation)
-                    canvas.translate(-evaluatedMask.positionX * scaleRef, -evaluatedMask.positionY * scaleRef)
+                val maskLayerIds = mutableListOf<Pair<Int, MaskCompositor.EvaluatedMask?>>()
+                val maskExtentW = clipBoundW * maxOf(layerBoundMult, 1.6f)
+                val maskExtentH = clipBoundH * maxOf(layerBoundMult, 1.6f)
+                evaluatedMasks.forEach { em ->
+                    if (em.featherPx > 0.5f) {
+                        val lid = canvas.saveLayer(-maskExtentW, -maskExtentH, maskExtentW, maskExtentH, null)
+                        maskLayerIds.add(lid to em)
+                    } else {
+                        val sid = canvas.save()
+                        canvas.translate(em.positionX * scaleRef, em.positionY * scaleRef)
+                        canvas.rotate(em.rotation)
+                        canvas.clipPath(em.path.asAndroidPath())
+                        canvas.rotate(-em.rotation)
+                        canvas.translate(-em.positionX * scaleRef, -em.positionY * scaleRef)
+                        maskLayerIds.add(sid to null)
+                    }
                 }
                 val allowExpandOutsideClip = wipeFraction >= 0.999f &&
                     (fxMod.copyBackground != null || fxMod.depth3d != null)
@@ -1207,18 +1218,54 @@ object VideoExporter {
                 }
                 canvas.restore()
 
-                if (evaluatedMask != null) {
-                    canvas.restore()
-                    if (evaluatedMask.borderWidthPx > 0.2f) {
+                for (idx in maskLayerIds.indices.reversed()) {
+                    val (savedId, featheredMask) = maskLayerIds[idx]
+                    if (featheredMask != null) {
+                        val blurPx = (featheredMask.featherPx * scaleRef).coerceIn(1f, 140f)
+                        val dstInPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+                        }
+                        val matteLayerId = canvas.saveLayer(-maskExtentW, -maskExtentH, maskExtentW, maskExtentH, dstInPaint)
+                        canvas.translate(featheredMask.positionX * scaleRef, featheredMask.positionY * scaleRef)
+                        canvas.rotate(featheredMask.rotation)
+                        if (featheredMask.isInverted) {
+                            val solidPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                color = Color.WHITE
+                                style = Paint.Style.FILL
+                            }
+                            canvas.drawRect(-maskExtentW, -maskExtentH, maskExtentW, maskExtentH, solidPaint)
+                            val cutPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                color = Color.WHITE
+                                style = Paint.Style.FILL
+                                xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+                                maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
+                            }
+                            canvas.drawPath(featheredMask.rawPath.asAndroidPath(), cutPaint)
+                        } else {
+                            val alphaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                color = Color.WHITE
+                                style = Paint.Style.FILL
+                                maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
+                            }
+                            canvas.drawPath(featheredMask.rawPath.asAndroidPath(), alphaPaint)
+                        }
+                        canvas.restoreToCount(matteLayerId)
+                    }
+                    canvas.restoreToCount(savedId)
+                }
+
+                evaluatedMasks.forEach { em ->
+                    if (em.borderWidthPx > 0.2f) {
                         val bPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                             style = Paint.Style.STROKE
-                            strokeWidth = evaluatedMask.borderWidthPx * scaleRef
-                            color = evaluatedMask.borderColorHex.toInt()
+                            strokeWidth = em.borderWidthPx * scaleRef
+                            color = em.borderColorHex.toInt()
+                            alpha = (em.opacity.coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
                         }
                         canvas.save()
-                        canvas.translate(evaluatedMask.positionX * scaleRef, evaluatedMask.positionY * scaleRef)
-                        canvas.rotate(evaluatedMask.rotation)
-                        canvas.drawPath(evaluatedMask.path.asAndroidPath(), bPaint)
+                        canvas.translate(em.positionX * scaleRef, em.positionY * scaleRef)
+                        canvas.rotate(em.rotation)
+                        canvas.drawPath(em.rawPath.asAndroidPath(), bPaint)
                         canvas.restore()
                     }
                 }

@@ -111,6 +111,7 @@ import kotlin.math.roundToInt
 enum class EditorToolTab(val label: String) {
     TIMELINE("Timeline"),
     TRANSFORM("Transform"),
+    MASKING("Mask"),
     KEYFRAMES("Keyframe Graph"),
     SPEED("Speed"),
     CAMERA_TRACK("Tracker"),
@@ -317,6 +318,12 @@ class EditorViewModel(
 
     private val _selectedClipId = MutableStateFlow<String?>(null)
     val selectedClipId: StateFlow<String?> = _selectedClipId.asStateFlow()
+
+    private val _selectedMaskId = MutableStateFlow<String?>(null)
+    val selectedMaskId: StateFlow<String?> = _selectedMaskId.asStateFlow()
+
+    private val _isMaskCanvasDragEnabled = MutableStateFlow(true)
+    val isMaskCanvasDragEnabled: StateFlow<Boolean> = _isMaskCanvasDragEnabled.asStateFlow()
 
     private val _activeToolTab = MutableStateFlow(EditorToolTab.TIMELINE)
     val activeToolTab: StateFlow<EditorToolTab> = _activeToolTab.asStateFlow()
@@ -1880,25 +1887,67 @@ class EditorViewModel(
     }
 
     // --- MASKING ACTIONS ---
+    fun selectMask(maskId: String?) {
+        _selectedMaskId.value = maskId
+    }
+
+    fun setMaskCanvasDragEnabled(enabled: Boolean) {
+        _isMaskCanvasDragEnabled.value = enabled
+    }
+
     fun addMaskToSelectedClip(mask: MaskConfig) {
-        val clipId = _selectedClipId.value ?: return
+        val clipId = _selectedClipId.value ?: resolveTargetClipId() ?: return
+        _selectedClipId.value = clipId
+        _selectedMaskId.value = mask.id
         repository.addMaskToClip(clipId, mask)
+        syncCurrentProjectToCloud()
     }
 
     fun updateMaskOnSelectedClip(mask: MaskConfig) {
-        val clipId = _selectedClipId.value ?: return
+        val clipId = _selectedClipId.value ?: resolveTargetClipId() ?: return
+        _selectedClipId.value = clipId
         repository.updateMaskOnClip(clipId, mask)
+        syncCurrentProjectToCloud()
     }
 
     fun deleteMaskFromSelectedClip(maskId: String) {
-        val clipId = _selectedClipId.value ?: return
+        val clipId = _selectedClipId.value ?: resolveTargetClipId() ?: return
         repository.deleteMaskFromClip(clipId, maskId)
+        if (_selectedMaskId.value == maskId) {
+            _selectedMaskId.value = currentProject.value.findClip(clipId)?.masks?.firstOrNull()?.id
+        }
+        syncCurrentProjectToCloud()
     }
 
     fun toggleMaskKeyframeOnSelectedClip(maskId: String) {
-        val clipId = _selectedClipId.value ?: return
+        val clipId = _selectedClipId.value ?: resolveTargetClipId() ?: return
         val curTime = playbackEngine.currentTimeMs.value
         repository.toggleMaskKeyframe(clipId, maskId, curTime)
+        syncCurrentProjectToCloud()
+    }
+
+    fun updateMaskTransformByDelta(
+        clipId: String,
+        maskId: String,
+        panDeltaX: Float,
+        panDeltaY: Float,
+        zoomFactor: Float,
+        rotationDelta: Float
+    ) {
+        val clip = currentProject.value.findClip(clipId) ?: return
+        val mask = clip.masks.find { it.id == maskId } ?: return
+        val nextPosX = (mask.positionX + panDeltaX).coerceIn(-400f, 400f)
+        val nextPosY = (mask.positionY + panDeltaY).coerceIn(-500f, 500f)
+        val nextScale = (mask.scaleX * zoomFactor).coerceIn(0.15f, 3.5f)
+        val nextRot = ((mask.rotation + rotationDelta + 180f).mod(360f)) - 180f
+        val updated = mask.copy(
+            positionX = nextPosX,
+            positionY = nextPosY,
+            scaleX = nextScale,
+            scaleY = nextScale,
+            rotation = nextRot
+        )
+        repository.updateMaskOnClip(clipId, updated)
     }
 
     // --- MARKETPLACE ACTIONS ---

@@ -91,6 +91,7 @@ enum class EditorDockOption(
     CLIP_DELETE("clip_delete", clipSelectedOnly = true),
     CLIP_SPEED("clip_speed", clipSelectedOnly = true),
     CLIP_CROP("clip_crop", clipSelectedOnly = true),
+    CLIP_MASK("clip_mask", clipSelectedOnly = true),
     CLIP_DUPLICATE("clip_duplicate", clipSelectedOnly = true),
     CLIP_REPLACE("clip_replace", clipSelectedOnly = true),
     CLIP_FREEZE("clip_freeze", clipSelectedOnly = true),
@@ -119,6 +120,7 @@ enum class EditorDockOption(
             SPLIT_PARTS,
             CLIP_SPLIT,
             CLIP_TRANSFORM,
+            CLIP_MASK,
             CLIP_LAYER_UP,
             CLIP_VOLUME,
             CLIP_ANIMATIONS,
@@ -152,6 +154,7 @@ enum class EditorDockOption(
             ADD,
             CLIP_SPLIT,
             CLIP_TRANSFORM,
+            CLIP_MASK,
             CLIP_VOLUME,
             CLIP_SPEED,
             FILTERS,
@@ -191,6 +194,7 @@ fun EditorBottomBar(
     isSelectedClipLinked: Boolean,
     isSelectedClipReversed: Boolean = false,
     isTransformActive: Boolean = false,
+    isMaskActive: Boolean = false,
     is4kUpscaled: Boolean,
     isAiProcessing: Boolean,
     isSimpleMode: Boolean = false,
@@ -479,6 +483,17 @@ fun EditorBottomBar(
                                 onClick = { onOptionClick(option) }
                             ) { glyphColor ->
                                 ClipCropGlyph(color = glyphColor, modifier = Modifier.size(22.dp))
+                            }
+                        }
+                        EditorDockOption.CLIP_MASK -> {
+                            CustomGlyphDockItem(
+                                tag = option.tag,
+                                label = stringResource(R.string.dock_clip_mask),
+                                tint = dockIconSlate,
+                                isActive = isMaskActive,
+                                onClick = { onOptionClick(option) }
+                            ) { glyphColor ->
+                                ClipMaskGlyph(color = glyphColor, modifier = Modifier.size(22.dp))
                             }
                         }
                         EditorDockOption.CLIP_DUPLICATE -> {

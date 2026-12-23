@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.ControlCamera
+import androidx.compose.material.icons.filled.CropFree
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FilterVintage
@@ -520,6 +521,8 @@ fun ProfessionalWorkspace(
     var openLayersTrigger by remember { mutableIntStateOf(0) }
     val isScalePositionLocked by viewModel.isScalePositionLocked.collectAsState()
     val isRotatePositionLocked by viewModel.isRotatePositionLocked.collectAsState()
+    val selectedMaskId by viewModel.selectedMaskId.collectAsState()
+    val isMaskCanvasDragEnabled by viewModel.isMaskCanvasDragEnabled.collectAsState()
 
     fun openInspectorSection(section: ProInspectorSection) {
         activeSection = section
@@ -602,6 +605,7 @@ fun ProfessionalWorkspace(
                     onOpenAdjust = { openInspectorSection(ProInspectorSection.ADJUST) },
                     onOpenKeyframes = { openStudioTool(EditorToolTab.KEYFRAMES) },
                     onOpenSpeed = { openStudioTool(EditorToolTab.SPEED) },
+                    onOpenMask = { openStudioTool(EditorToolTab.MASKING) },
                     onOpen3D = { openStudioTool(EditorToolTab.MODEL_3D) },
                     onOpenTrack = { openStudioTool(EditorToolTab.CAMERA_TRACK) },
                     onOpenVoiceover = { viewModel.setShowVoiceOverSheet(true) },
@@ -644,6 +648,8 @@ fun ProfessionalWorkspace(
                             playbackSpeed = playbackSpeed,
                             showSafeGrid = showSafeGrid,
                             isCompactHeight = isCompactHeight,
+                            isMaskEditMode = isStudioToolActive && activeToolTab == EditorToolTab.MASKING && isMaskCanvasDragEnabled,
+                            selectedMaskId = selectedMaskId,
                             onToggleSafeGrid = { showSafeGrid = !showSafeGrid },
                             onToggleFullscreen = { isFullscreenMonitor = true },
                             modifier = Modifier
@@ -694,6 +700,8 @@ fun ProfessionalWorkspace(
                             playbackSpeed = playbackSpeed,
                             showSafeGrid = showSafeGrid,
                             isCompactHeight = isCompactHeight,
+                            isMaskEditMode = isStudioToolActive && activeToolTab == EditorToolTab.MASKING && isMaskCanvasDragEnabled,
+                            selectedMaskId = selectedMaskId,
                             onToggleSafeGrid = { showSafeGrid = !showSafeGrid },
                             onToggleFullscreen = { isFullscreenMonitor = true },
                             trailingCompactAction = {
@@ -1108,6 +1116,11 @@ fun ProfessionalWorkspace(
                             showSafeGrid = showSafeGrid,
                             isScalePositionLocked = isScalePositionLocked,
                             isRotatePositionLocked = isRotatePositionLocked,
+                            isMaskEditMode = isStudioToolActive && activeToolTab == EditorToolTab.MASKING && isMaskCanvasDragEnabled,
+                            selectedMaskId = selectedMaskId,
+                            onUpdateMaskTransformDelta = { clipId, maskId, dx, dy, zoom, rot ->
+                                viewModel.updateMaskTransformByDelta(clipId, maskId, dx, dy, zoom, rot)
+                            },
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -1143,6 +1156,8 @@ private fun ProfessionalMonitorCard(
     playbackSpeed: Float,
     showSafeGrid: Boolean,
     isCompactHeight: Boolean,
+    isMaskEditMode: Boolean = false,
+    selectedMaskId: String? = null,
     onToggleSafeGrid: () -> Unit,
     onToggleFullscreen: () -> Unit,
     trailingCompactAction: (@Composable () -> Unit)? = null,
@@ -1196,6 +1211,11 @@ private fun ProfessionalMonitorCard(
                     showSafeGrid = showSafeGrid,
                     isScalePositionLocked = isScalePositionLocked,
                     isRotatePositionLocked = isRotatePositionLocked,
+                    isMaskEditMode = isMaskEditMode,
+                    selectedMaskId = selectedMaskId,
+                    onUpdateMaskTransformDelta = { clipId, maskId, dx, dy, zoom, rot ->
+                        viewModel.updateMaskTransformByDelta(clipId, maskId, dx, dy, zoom, rot)
+                    },
                     modifier = Modifier.fillMaxSize()
                 )
 
@@ -1404,6 +1424,7 @@ private fun ProfessionalToolRail(
     onOpenAdjust: () -> Unit,
     onOpenKeyframes: () -> Unit,
     onOpenSpeed: () -> Unit,
+    onOpenMask: () -> Unit,
     onOpen3D: () -> Unit,
     onOpenTrack: () -> Unit,
     onOpenVoiceover: () -> Unit,
@@ -1590,6 +1611,13 @@ private fun ProfessionalToolRail(
                     isActive = isStudioToolActive && activeToolTab == EditorToolTab.SPEED,
                     onClick = onOpenSpeed,
                     tag = "pro_rail_speed"
+                )
+                ProRailButton(
+                    label = "Mask",
+                    icon = Icons.Default.CropFree,
+                    isActive = isStudioToolActive && activeToolTab == EditorToolTab.MASKING,
+                    onClick = onOpenMask,
+                    tag = "pro_rail_mask"
                 )
                 ProRailButton(
                     label = "3D Studio",

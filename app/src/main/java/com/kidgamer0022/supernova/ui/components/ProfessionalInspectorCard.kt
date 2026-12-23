@@ -306,6 +306,24 @@ internal fun ProfessionalInspectorCard(
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }
+                            EditorToolTab.MASKING -> {
+                                val selectedMaskId by viewModel.selectedMaskId.collectAsState()
+                                val isMaskCanvasDragEnabled by viewModel.isMaskCanvasDragEnabled.collectAsState()
+                                MaskingToolEditor(
+                                    clip = targetClip,
+                                    currentTimeMs = currentTimeMs,
+                                    selectedMaskId = selectedMaskId,
+                                    isMaskCanvasDragEnabled = isMaskCanvasDragEnabled,
+                                    onSelectMask = { viewModel.selectMask(it) },
+                                    onToggleCanvasDragMode = { viewModel.setMaskCanvasDragEnabled(it) },
+                                    onAddMask = { mask -> viewModel.addMaskToSelectedClip(mask) },
+                                    onUpdateMask = { mask -> viewModel.updateMaskOnSelectedClip(mask) },
+                                    onDeleteMask = { maskId -> viewModel.deleteMaskFromSelectedClip(maskId) },
+                                    onToggleMaskKeyframe = { maskId -> viewModel.toggleMaskKeyframeOnSelectedClip(maskId) },
+                                    onOpenTimeline = { onExitStudioTool() },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
                             EditorToolTab.CAMERA_TRACK -> {
                                 CameraTrackerPanel(
                                     project = project,

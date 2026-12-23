@@ -36,6 +36,7 @@ private const val AI_SUITE_TAG = "AiStudioSuiteService"
 private const val SUITE_PRIMARY_MODEL = "gemini-4-hydrogen"
 private const val SUITE_FALLBACK_MODEL = "gemini-3.5-flash-lite"
 private const val SUITE_IMAGE_MODEL = "gemini-nano-banana-2.1"
+private const val SUITE_IMAGE_FALLBACK_MODEL = "gemini-3.1-flash-lite-image"
 private const val SUITE_PRIMARY_TIMEOUT_MS = 25_000L
 private const val SUITE_FALLBACK_TIMEOUT_MS = 35_000L
 private const val SUITE_IMAGE_TIMEOUT_MS = 60_000L
@@ -99,15 +100,69 @@ object AiStudioSuiteService {
         )
     }
 
+    private val imageFallbackModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = SUITE_IMAGE_FALLBACK_MODEL,
+            generationConfig = generationConfig {
+                responseModalities = listOf(ResponseModality.IMAGE)
+            }
+        )
+    }
+
+    private fun isFreeTierZeroQuota(message: String): Boolean {
+        val m = message.lowercase()
+        return ("free_tier" in m || "free tier" in m) && "limit: 0" in m
+    }
+
     private fun isTransient(e: Exception): Boolean {
-        if (e is RequestTimeoutException || e is QuotaExceededException) return true
+        if (e is RequestTimeoutException) return true
+        if (e is QuotaExceededException) {
+            return !isFreeTierZeroQuota(e.message.orEmpty())
+        }
         if (e is ServerException) {
             val m = e.message.orEmpty().lowercase()
+            if (isFreeTierZeroQuota(m)) return false
             if ("app check" in m || Regex("\\b(?:400|401|403)\\b").containsMatchIn(m)) return false
             return Regex("\\b(?:429|503|504)\\b").containsMatchIn(m) ||
                 listOf("unavailable", "overloaded", "high demand", "quota", "rate limit", "deadline").any { it in m }
         }
         return false
+    }
+
+    internal fun formatImageGenerationError(e: Exception): String {
+        val msg = e.message.orEmpty()
+        return when {
+            isFreeTierZeroQuota(msg) ->
+                "AI image generation requires the Firebase Blaze (pay-as-you-go) plan — free-tier quota is 0. Upgrade your Firebase project in the Firebase Console to enable Gemini image models."
+            e is TimeoutCancellationException || e is RequestTimeoutException ->
+                "Image generation timed out. Please try again."
+            e is QuotaExceededException || "quota" in msg.lowercase() || "429" in msg ->
+                "Gemini image quota exceeded. Check your Firebase Blaze plan limits or wait a moment and retry."
+            else -> e.localizedMessage ?: "Image generation failed."
+        }
+    }
+
+    private suspend fun generateImageBitmapWithFallback(
+        call: suspend (GenerativeModel) -> Bitmap?
+    ): Bitmap {
+        val first = try {
+            withTimeout(SUITE_IMAGE_TIMEOUT_MS) { call(imageGenModel) }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(AI_SUITE_TAG, "Primary image model timed out; failing over to $SUITE_IMAGE_FALLBACK_MODEL", e)
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isTransient(e)) throw e
+            Log.w(AI_SUITE_TAG, "Primary image model hit transient error; failing over to $SUITE_IMAGE_FALLBACK_MODEL", e)
+            null
+        }
+        if (first != null) return first
+
+        return withTimeout(SUITE_IMAGE_TIMEOUT_MS) {
+            call(imageFallbackModel)
+        } ?: throw IllegalStateException("No image was returned by Gemini.")
     }
 
     private suspend fun streamJsonWithFallback(schema: Schema, prompt: String): String {
@@ -246,12 +301,12 @@ object AiStudioSuiteService {
         subDir: String = "ai_generated"
     ): Result<AiGeneratedImageAsset> = withContext(Dispatchers.IO) {
         try {
-            val bitmap = withTimeout(SUITE_IMAGE_TIMEOUT_MS) {
-                val resp = imageGenModel.generateContent(prompt.trim())
+            val bitmap = generateImageBitmapWithFallback { model ->
+                val resp = model.generateContent(prompt.trim())
                 resp.candidates.firstOrNull()
                     ?.content?.parts?.filterIsInstance<ImagePart>()
                     ?.firstOrNull()?.image
-            } ?: throw IllegalStateException("No image was returned by Gemini.")
+            }
 
             val dir = File(context.applicationContext.filesDir, subDir).apply { mkdirs() }
             val outFile = File(dir, "gen_${UUID.randomUUID().toString().replace("-", "").take(10)}.png")
@@ -269,7 +324,7 @@ object AiStudioSuiteService {
             throw e
         } catch (e: Exception) {
             Log.e(AI_SUITE_TAG, "AI image generation failed", e)
-            Result.failure(e)
+            Result.failure(IllegalStateException(formatImageGenerationError(e), e))
         }
     }
 
@@ -289,8 +344,8 @@ object AiStudioSuiteService {
                 )
             } else sourceBitmap
 
-            val bitmap = withTimeout(SUITE_IMAGE_TIMEOUT_MS) {
-                val resp = imageGenModel.generateContent(
+            val bitmap = generateImageBitmapWithFallback { model ->
+                val resp = model.generateContent(
                     content {
                         image(scaled)
                         text("Relight this scene while keeping the exact subject and composition: $lightingPrompt")
@@ -299,7 +354,7 @@ object AiStudioSuiteService {
                 resp.candidates.firstOrNull()
                     ?.content?.parts?.filterIsInstance<ImagePart>()
                     ?.firstOrNull()?.image
-            } ?: throw IllegalStateException("No relit image was returned by Gemini.")
+            }
 
             val dir = File(context.applicationContext.filesDir, "ai_relight").apply { mkdirs() }
             val outFile = File(dir, "relight_${UUID.randomUUID().toString().replace("-", "").take(10)}.png")
@@ -317,7 +372,7 @@ object AiStudioSuiteService {
             throw e
         } catch (e: Exception) {
             Log.e(AI_SUITE_TAG, "AI relighting failed", e)
-            Result.failure(e)
+            Result.failure(IllegalStateException(formatImageGenerationError(e), e))
         }
     }
 

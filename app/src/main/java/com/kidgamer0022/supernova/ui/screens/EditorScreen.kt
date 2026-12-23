@@ -107,6 +107,7 @@ import com.kidgamer0022.supernova.ui.components.CameraRigEditDialog
 import com.kidgamer0022.supernova.ui.components.KeyframeGraphEditor
 import com.kidgamer0022.supernova.ui.components.LayoutConfigDialog
 import com.kidgamer0022.supernova.ui.components.LightStudioEditDialog
+import com.kidgamer0022.supernova.ui.components.MaskingToolEditor
 import com.kidgamer0022.supernova.ui.components.NullObjectEditDialog
 import com.kidgamer0022.supernova.ui.components.ShapeLayerEditDialog
 import com.kidgamer0022.supernova.ui.components.Model3DEditorPanel
@@ -150,6 +151,8 @@ fun EditorScreen(
     val isPlaying by viewModel.playbackEngine.isPlaying.collectAsState()
 
     val selectedClipId by viewModel.selectedClipId.collectAsState()
+    val selectedMaskId by viewModel.selectedMaskId.collectAsState()
+    val isMaskCanvasDragEnabled by viewModel.isMaskCanvasDragEnabled.collectAsState()
     val activeToolTab by viewModel.activeToolTab.collectAsState()
     val activeProperty by viewModel.activeProperty.collectAsState()
 
@@ -229,6 +232,7 @@ fun EditorScreen(
             listOf(
                 EditorToolTab.TIMELINE,
                 EditorToolTab.TRANSFORM,
+                EditorToolTab.MASKING,
                 EditorToolTab.SPEED,
                 EditorToolTab.COLOR_GRADING
             )
@@ -336,6 +340,7 @@ fun EditorScreen(
                         isSelectedClipLinked = resolvedTargetClip?.isLocked == true,
                         isSelectedClipReversed = selectedClip?.isReversed == true,
                         isTransformActive = activeToolTab == EditorToolTab.TRANSFORM,
+                        isMaskActive = activeToolTab == EditorToolTab.MASKING,
                         is4kUpscaled = project.resolution == ExportResolution.UHD_4K,
                         isAiProcessing = isAiProcessing,
                         isSimpleMode = isSimpleUi,
@@ -368,6 +373,7 @@ fun EditorScreen(
                                 EditorDockOption.CLIP_DELETE -> viewModel.deleteSelectedClip()
                                 EditorDockOption.CLIP_SPEED -> viewModel.setToolTab(EditorToolTab.SPEED)
                                 EditorDockOption.CLIP_CROP -> viewModel.setShowLayoutDialog(true)
+                                EditorDockOption.CLIP_MASK -> viewModel.setToolTab(EditorToolTab.MASKING)
                                 EditorDockOption.CLIP_DUPLICATE -> viewModel.duplicateSelectedClip()
                                 EditorDockOption.CLIP_REPLACE -> viewModel.openReplaceClipPicker()
                                 EditorDockOption.CLIP_FREEZE -> viewModel.freezeSelectedClipAtPlayhead()
@@ -739,6 +745,11 @@ fun EditorScreen(
                         showOverlayHud = !isSimpleUi,
                         isScalePositionLocked = isScalePositionLocked,
                         isRotatePositionLocked = isRotatePositionLocked,
+                        isMaskEditMode = activeToolTab == EditorToolTab.MASKING && isMaskCanvasDragEnabled,
+                        selectedMaskId = selectedMaskId,
+                        onUpdateMaskTransformDelta = { clipId, maskId, dx, dy, zoom, rot ->
+                            viewModel.updateMaskTransformByDelta(clipId, maskId, dx, dy, zoom, rot)
+                        },
                         modifier = Modifier.fillMaxSize()
                     )
 
@@ -949,6 +960,24 @@ fun EditorScreen(
                                 onAdjustRotationDelta = { deltaDeg -> viewModel.adjustRotationDelta(deltaDeg) },
                                 onAdjustScaleFactor = { fx, fy, linked -> viewModel.adjustScaleFactor(fx, fy, linked) },
                                 onAdjustSkewDelta = { dSkewX, dSkewY -> viewModel.adjustSkewDelta(dSkewX, dSkewY) }
+                            )
+                        }
+                        EditorToolTab.MASKING -> {
+                            val maskTimeMs by viewModel.playbackEngine.currentTimeMs.collectAsState()
+                            val maskTargetClip = selectedClip ?: resolvedTargetClip
+                            MaskingToolEditor(
+                                clip = maskTargetClip,
+                                currentTimeMs = maskTimeMs,
+                                selectedMaskId = selectedMaskId,
+                                isMaskCanvasDragEnabled = isMaskCanvasDragEnabled,
+                                onSelectMask = { viewModel.selectMask(it) },
+                                onToggleCanvasDragMode = { viewModel.setMaskCanvasDragEnabled(it) },
+                                onAddMask = { mask -> viewModel.addMaskToSelectedClip(mask) },
+                                onUpdateMask = { mask -> viewModel.updateMaskOnSelectedClip(mask) },
+                                onDeleteMask = { maskId -> viewModel.deleteMaskFromSelectedClip(maskId) },
+                                onToggleMaskKeyframe = { maskId -> viewModel.toggleMaskKeyframeOnSelectedClip(maskId) },
+                                onOpenTimeline = { viewModel.setToolTab(EditorToolTab.TIMELINE) },
+                                modifier = Modifier.fillMaxSize()
                             )
                         }
                         EditorToolTab.KEYFRAMES -> {

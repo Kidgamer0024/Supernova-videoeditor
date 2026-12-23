@@ -681,3 +681,28 @@ internal fun ClipUnlinkGlyph(
         )
     }
 }
+
+@Composable
+internal fun ClipMaskGlyph(
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = StrokeStyle(1.8.dp.toPx())
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(w * 0.12f, h * 0.16f),
+            size = Size(w * 0.76f, h * 0.68f),
+            cornerRadius = CornerRadius(w * 0.10f, w * 0.10f),
+            style = stroke
+        )
+        drawCircle(
+            color = color,
+            radius = minOf(w, h) * 0.21f,
+            center = Offset(w * 0.50f, h * 0.50f),
+            style = stroke
+        )
+    }
+}

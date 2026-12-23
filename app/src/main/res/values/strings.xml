@@ -26,6 +26,7 @@
     <string name="dock_clip_delete">Delete</string>
     <string name="dock_clip_speed">Speed</string>
     <string name="dock_clip_crop">Crop</string>
+    <string name="dock_clip_mask">Mask</string>
     <string name="dock_clip_duplicate">Duplicate</string>
     <string name="dock_clip_replace">Replace</string>
     <string name="dock_clip_freeze">Freeze</string>

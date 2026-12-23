@@ -21,13 +21,21 @@ object MaskCompositor {
         val rotation: Float,
         val featherPx: Float,
         val path: Path,
+        val rawPath: Path,
         val isInverted: Boolean,
         val opacity: Float,
         val borderWidthPx: Float = 0f,
         val borderColorHex: Long = 0xFFFFFFFF
     )
 
-    fun evaluateMask(mask: MaskConfig, currentTimeMs: Long, clipStartTimeMs: Long, clipWidth: Float, clipHeight: Float): EvaluatedMask {
+    fun evaluateMask(
+        mask: MaskConfig,
+        currentTimeMs: Long,
+        clipStartTimeMs: Long,
+        clipWidth: Float,
+        clipHeight: Float,
+        paramScale: Float = 1f
+    ): EvaluatedMask {
         val relTime = (currentTimeMs - clipStartTimeMs).coerceAtLeast(0L)
 
         // Interpolate keyframes if animated
@@ -70,14 +78,15 @@ object MaskCompositor {
 
         // Build base path based on shape type
         val basePath = Path()
-        val halfW = ((clipWidth * 0.4f * scale * mask.aspectWidth.coerceIn(0.25f, 2.5f)) + mask.expansion)
-            .coerceAtLeast(4f)
-        val halfH = ((clipHeight * 0.4f * scale * mask.aspectHeight.coerceIn(0.25f, 2.5f)) + mask.expansion)
-            .coerceAtLeast(4f)
+        val scaledExpansion = mask.expansion * paramScale
+        val halfW = ((clipWidth * 0.4f * scale * mask.aspectWidth.coerceIn(0.25f, 2.5f)) + scaledExpansion)
+            .coerceAtLeast(4f * paramScale)
+        val halfH = ((clipHeight * 0.4f * scale * mask.aspectHeight.coerceIn(0.25f, 2.5f)) + scaledExpansion)
+            .coerceAtLeast(4f * paramScale)
 
         when (mask.shapeType) {
             MaskShapeType.RECTANGLE -> {
-                val radius = mask.cornerRadiusPx.coerceIn(0f, minOf(halfW, halfH))
+                val radius = (mask.cornerRadiusPx * paramScale).coerceIn(0f, minOf(halfW, halfH))
                 basePath.addRoundRect(
                     RoundRect(
                         left = -halfW,
@@ -89,8 +98,8 @@ object MaskCompositor {
                 )
             }
             MaskShapeType.CIRCLE -> {
-                val radius = ((minOf(clipWidth, clipHeight) * 0.35f * scale) + mask.expansion)
-                    .coerceAtLeast(4f)
+                val radius = ((minOf(clipWidth, clipHeight) * 0.35f * scale) + scaledExpansion)
+                    .coerceAtLeast(4f * paramScale)
                 basePath.addOval(
                     Rect(
                         left = -radius,
@@ -111,7 +120,7 @@ object MaskCompositor {
                 )
             }
             MaskShapeType.LINEAR_SPLIT -> {
-                val splitOffset = mask.expansion
+                val splitOffset = scaledExpansion
                 basePath.moveTo(-clipWidth * 1.5f, -clipHeight * 1.5f)
                 basePath.lineTo(clipWidth * 1.5f, -clipHeight * 1.5f)
                 basePath.lineTo(clipWidth * 1.5f, splitOffset)
@@ -120,14 +129,14 @@ object MaskCompositor {
             }
             MaskShapeType.FREEFORM_POLYGON -> {
                 if (mask.vertices.isNotEmpty()) {
-                    basePath.moveTo(mask.vertices[0].x * scale, mask.vertices[0].y * scale)
+                    basePath.moveTo(mask.vertices[0].x * scale * paramScale, mask.vertices[0].y * scale * paramScale)
                     for (idx in 1 until mask.vertices.size) {
-                        basePath.lineTo(mask.vertices[idx].x * scale, mask.vertices[idx].y * scale)
+                        basePath.lineTo(mask.vertices[idx].x * scale * paramScale, mask.vertices[idx].y * scale * paramScale)
                     }
                     basePath.close()
                 } else {
                     basePath.addRoundRect(
-                        RoundRect(-halfW, -halfH, halfW, halfH, CornerRadius(8f))
+                        RoundRect(-halfW, -halfH, halfW, halfH, CornerRadius(8f * paramScale))
                     )
                 }
             }
@@ -153,6 +162,7 @@ object MaskCompositor {
             rotation = rot,
             featherPx = feather,
             path = finalPath,
+            rawPath = basePath,
             isInverted = mask.isInverted,
             opacity = mask.opacity,
             borderWidthPx = mask.borderWidthPx,

@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asAndroidColorFilter
+import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -156,6 +157,9 @@ fun VideoMonitorCanvas(
     showSafeGrid: Boolean = false,
     isScalePositionLocked: Boolean = false,
     isRotatePositionLocked: Boolean = false,
+    isMaskEditMode: Boolean = false,
+    selectedMaskId: String? = null,
+    onUpdateMaskTransformDelta: ((String, String, Float, Float, Float, Float) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = studioPalette()
@@ -192,6 +196,9 @@ fun VideoMonitorCanvas(
     val latestOnUpdateClipTransform by rememberUpdatedState(onUpdateClipTransform)
     val latestIsScalePositionLocked by rememberUpdatedState(isScalePositionLocked)
     val latestIsRotatePositionLocked by rememberUpdatedState(isRotatePositionLocked)
+    val latestIsMaskEditMode by rememberUpdatedState(isMaskEditMode)
+    val latestSelectedMaskId by rememberUpdatedState(selectedMaskId)
+    val latestOnUpdateMaskTransformDelta by rememberUpdatedState(onUpdateMaskTransformDelta)
 
     // Bounded TextLayoutResult cache to avoid redundant text measurement at 60fps
     val textLayoutCache = remember { mutableMapOf<String, TextLayoutResult>() }
@@ -488,7 +495,7 @@ fun VideoMonitorCanvas(
                 }
                 .clip(RoundedCornerShape(4.dp))
                 .background(Color.Black)
-                .pointerInput(selectedClipId, isInspectZoomMode) {
+                .pointerInput(selectedClipId, isInspectZoomMode, isMaskEditMode, selectedMaskId) {
                     awaitEachGesture {
                         var rotationAcc = 0f
                         var zoomAcc = 1f
@@ -538,27 +545,51 @@ fun VideoMonitorCanvas(
                                                 Offset.Zero
                                             }
                                         } else {
-                                            val suppressPan =
-                                                (latestIsScalePositionLocked && (usedMultiTouch || abs(zoomChange - 1f) > 0.0001f)) ||
-                                                    (latestIsRotatePositionLocked && (usedMultiTouch || abs(rotationChange) > 0.001f))
-                                            val (localDx, localDy) = if (suppressPan) {
-                                                0f to 0f
-                                            } else {
-                                                mapViewportPanToClipLocalDelta(
+                                            val activeClipForGesture = latestProject.findClip(selectedClipId)
+                                            val activeMaskForGesture = if (latestIsMaskEditMode && activeClipForGesture != null) {
+                                                activeClipForGesture.masks.find { it.id == latestSelectedMaskId }
+                                                    ?: activeClipForGesture.masks.firstOrNull { it.isEnabled }
+                                                    ?: activeClipForGesture.masks.firstOrNull()
+                                            } else null
+                                            if (activeMaskForGesture != null && latestOnUpdateMaskTransformDelta != null) {
+                                                val (localDx, localDy) = mapViewportPanToClipLocalDelta(
                                                     project = latestProject,
                                                     clipId = selectedClipId,
                                                     currentTimeMs = currentTimeMsProvider(),
                                                     panX = panChange.x,
                                                     panY = panChange.y
                                                 )
+                                                latestOnUpdateMaskTransformDelta!!.invoke(
+                                                    selectedClipId,
+                                                    activeMaskForGesture.id,
+                                                    localDx,
+                                                    localDy,
+                                                    zoomChange,
+                                                    rotationChange
+                                                )
+                                            } else {
+                                                val suppressPan =
+                                                    (latestIsScalePositionLocked && (usedMultiTouch || abs(zoomChange - 1f) > 0.0001f)) ||
+                                                        (latestIsRotatePositionLocked && (usedMultiTouch || abs(rotationChange) > 0.001f))
+                                                val (localDx, localDy) = if (suppressPan) {
+                                                    0f to 0f
+                                                } else {
+                                                    mapViewportPanToClipLocalDelta(
+                                                        project = latestProject,
+                                                        clipId = selectedClipId,
+                                                        currentTimeMs = currentTimeMsProvider(),
+                                                        panX = panChange.x,
+                                                        panY = panChange.y
+                                                    )
+                                                }
+                                                latestOnUpdateClipTransform(
+                                                    selectedClipId,
+                                                    localDx,
+                                                    localDy,
+                                                    zoomChange,
+                                                    rotationChange
+                                                )
                                             }
-                                            latestOnUpdateClipTransform(
-                                                selectedClipId,
-                                                localDx,
-                                                localDy,
-                                                zoomChange,
-                                                rotationChange
-                                            )
                                         }
                                     }
                                     event.changes.forEach {
@@ -987,27 +1018,43 @@ fun VideoMonitorCanvas(
                                                 try {
                                                     val allowExpandOutsideClip = wipeFraction >= 0.999f &&
                                                         (fxMod.copyBackground != null || fxMod.depth3d != null)
-                                                    val enabledMask = clip.masks.firstOrNull { it.isEnabled }
-                                                    if (enabledMask != null) {
-                                                        val evaluatedMask = MaskCompositor.evaluateMask(
-                                                            mask = enabledMask,
-                                                            currentTimeMs = drawTimeMs,
-                                                            clipStartTimeMs = clip.startTimeMs,
-                                                            clipWidth = bw,
-                                                            clipHeight = bh
-                                                        )
-                                                        val transformedMaskPath = Path().apply {
-                                                            addPath(evaluatedMask.path)
-                                                            val maskMatrix = androidx.compose.ui.graphics.Matrix()
-                                                            maskMatrix.translate(evaluatedMask.positionX, evaluatedMask.positionY)
-                                                            maskMatrix.rotateZ(evaluatedMask.rotation)
-                                                            transform(maskMatrix)
+                                                    val enabledMasks = clip.masks.filter { it.isEnabled }
+                                                    if (enabledMasks.isNotEmpty()) {
+                                                        val evaluatedMasks = enabledMasks.map { m ->
+                                                            m to MaskCompositor.evaluateMask(
+                                                                mask = m,
+                                                                currentTimeMs = drawTimeMs,
+                                                                clipStartTimeMs = clip.startTimeMs,
+                                                                clipWidth = bw,
+                                                                clipHeight = bh
+                                                            )
+                                                        }
+                                                        val combinedMaskOpacity = evaluatedMasks.fold(1f) { acc, (_, em) ->
+                                                            acc * em.opacity.coerceIn(0f, 1f)
                                                         }
                                                         val maskedTransform = effectiveTransform.copy(
-                                                            opacity = (effectiveTransform.opacity * evaluatedMask.opacity).coerceIn(0f, 1f)
+                                                            opacity = (effectiveTransform.opacity * combinedMaskOpacity).coerceIn(0f, 1f)
                                                         )
+                                                        val nativeCanvas = drawContext.canvas.nativeCanvas
+                                                        val maskExtentW = bw * maxOf(layerBoundMult, 1.6f)
+                                                        val maskExtentH = bh * maxOf(layerBoundMult, 1.6f)
+                                                        val maskStack = mutableListOf<Pair<Int, MaskCompositor.EvaluatedMask?>>()
+                                                        evaluatedMasks.forEach { (_, em) ->
+                                                            if (em.featherPx > 0.5f) {
+                                                                val lid = nativeCanvas.saveLayer(-maskExtentW, -maskExtentH, maskExtentW, maskExtentH, null)
+                                                                maskStack.add(lid to em)
+                                                            } else {
+                                                                val sid = nativeCanvas.save()
+                                                                nativeCanvas.translate(em.positionX, em.positionY)
+                                                                nativeCanvas.rotate(em.rotation)
+                                                                nativeCanvas.clipPath(em.path.asAndroidPath())
+                                                                nativeCanvas.rotate(-em.rotation)
+                                                                nativeCanvas.translate(-em.positionX, -em.positionY)
+                                                                maskStack.add(sid to null)
+                                                            }
+                                                        }
 
-                                                        clipPath(transformedMaskPath) {
+                                                        try {
                                                             if (allowExpandOutsideClip) {
                                                                 drawModulatedClipLayerContent(
                                                                     context = context,
@@ -1073,33 +1120,90 @@ fun VideoMonitorCanvas(
                                                                     }
                                                                 }
                                                             }
+                                                        } finally {
+                                                            for (idx in maskStack.indices.reversed()) {
+                                                                val (savedId, featheredMask) = maskStack[idx]
+                                                                if (featheredMask != null) {
+                                                                    val blurPx = featheredMask.featherPx.coerceIn(1f, 120f)
+                                                                    val dstInPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                                                                        xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
+                                                                    }
+                                                                    val matteId = nativeCanvas.saveLayer(-maskExtentW, -maskExtentH, maskExtentW, maskExtentH, dstInPaint)
+                                                                    nativeCanvas.translate(featheredMask.positionX, featheredMask.positionY)
+                                                                    nativeCanvas.rotate(featheredMask.rotation)
+                                                                    if (featheredMask.isInverted) {
+                                                                        val solidPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                                                                            color = android.graphics.Color.WHITE
+                                                                            style = android.graphics.Paint.Style.FILL
+                                                                        }
+                                                                        nativeCanvas.drawRect(-maskExtentW, -maskExtentH, maskExtentW, maskExtentH, solidPaint)
+                                                                        val cutPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                                                                            color = android.graphics.Color.WHITE
+                                                                            style = android.graphics.Paint.Style.FILL
+                                                                            xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OUT)
+                                                                            maskFilter = android.graphics.BlurMaskFilter(blurPx, android.graphics.BlurMaskFilter.Blur.NORMAL)
+                                                                        }
+                                                                        nativeCanvas.drawPath(featheredMask.rawPath.asAndroidPath(), cutPaint)
+                                                                    } else {
+                                                                        val alphaPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                                                                            color = android.graphics.Color.WHITE
+                                                                            style = android.graphics.Paint.Style.FILL
+                                                                            maskFilter = android.graphics.BlurMaskFilter(blurPx, android.graphics.BlurMaskFilter.Blur.NORMAL)
+                                                                        }
+                                                                        nativeCanvas.drawPath(featheredMask.rawPath.asAndroidPath(), alphaPaint)
+                                                                    }
+                                                                    nativeCanvas.restoreToCount(matteId)
+                                                                }
+                                                                nativeCanvas.restoreToCount(savedId)
+                                                            }
                                                         }
 
-                                                        if (evaluatedMask.borderWidthPx > 0.5f) {
-                                                            drawPath(
-                                                                path = transformedMaskPath,
-                                                                color = Color(evaluatedMask.borderColorHex).copy(alpha = evaluatedMask.opacity.coerceIn(0f, 1f)),
-                                                                style = Stroke(width = evaluatedMask.borderWidthPx)
-                                                            )
-                                                        }
+                                                        evaluatedMasks.forEach { (rawMask, evaluatedMask) ->
+                                                            val transformedMaskPath = Path().apply {
+                                                                addPath(evaluatedMask.rawPath)
+                                                                val maskMatrix = androidx.compose.ui.graphics.Matrix()
+                                                                maskMatrix.translate(evaluatedMask.positionX, evaluatedMask.positionY)
+                                                                maskMatrix.rotateZ(evaluatedMask.rotation)
+                                                                transform(maskMatrix)
+                                                            }
 
-                                                        if (isSelected) {
-                                                            drawPath(
-                                                                path = transformedMaskPath,
-                                                                color = palette.accentSecondary,
-                                                                style = Stroke(
-                                                                    width = 2.dp.toPx(),
-                                                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
+                                                            if (evaluatedMask.borderWidthPx > 0.5f) {
+                                                                drawPath(
+                                                                    path = transformedMaskPath,
+                                                                    color = Color(evaluatedMask.borderColorHex).copy(alpha = evaluatedMask.opacity.coerceIn(0f, 1f)),
+                                                                    style = Stroke(width = evaluatedMask.borderWidthPx)
                                                                 )
-                                                            )
-                                                            if (enabledMask.shapeType == MaskShapeType.FREEFORM_POLYGON) {
-                                                                enabledMask.vertices.forEach { v ->
-                                                                    val pt = Offset(
-                                                                        v.x * evaluatedMask.scaleX + evaluatedMask.positionX,
-                                                                        v.y * evaluatedMask.scaleY + evaluatedMask.positionY
+                                                            }
+
+                                                            if (isSelected) {
+                                                                val isMaskHighlighted = isMaskEditMode && (selectedMaskId == null || rawMask.id == selectedMaskId)
+                                                                drawPath(
+                                                                    path = transformedMaskPath,
+                                                                    color = if (isMaskHighlighted) palette.accentPrimary else palette.accentSecondary,
+                                                                    style = Stroke(
+                                                                        width = if (isMaskHighlighted) 2.5.dp.toPx() else 1.8.dp.toPx(),
+                                                                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
                                                                     )
-                                                                    drawCircle(Color.White, 5.dp.toPx(), pt)
-                                                                    drawCircle(palette.accentSecondary, 5.dp.toPx(), pt, style = Stroke(2.dp.toPx()))
+                                                                )
+                                                                if (isMaskHighlighted) {
+                                                                    val mc = Offset(evaluatedMask.positionX, evaluatedMask.positionY)
+                                                                    drawCircle(Color.White, 4.5.dp.toPx(), mc)
+                                                                    drawCircle(palette.accentPrimary, 4.5.dp.toPx(), mc, style = Stroke(2.dp.toPx()))
+                                                                }
+                                                                if (rawMask.shapeType == MaskShapeType.FREEFORM_POLYGON) {
+                                                                    val rotRad = Math.toRadians(evaluatedMask.rotation.toDouble())
+                                                                    val cosR = cos(rotRad).toFloat()
+                                                                    val sinR = sin(rotRad).toFloat()
+                                                                    rawMask.vertices.forEach { v ->
+                                                                        val vx = v.x * evaluatedMask.scaleX
+                                                                        val vy = v.y * evaluatedMask.scaleY
+                                                                        val pt = Offset(
+                                                                            vx * cosR - vy * sinR + evaluatedMask.positionX,
+                                                                            vx * sinR + vy * cosR + evaluatedMask.positionY
+                                                                        )
+                                                                        drawCircle(Color.White, 5.dp.toPx(), pt)
+                                                                        drawCircle(palette.accentSecondary, 5.dp.toPx(), pt, style = Stroke(2.dp.toPx()))
+                                                                    }
                                                                 }
                                                             }
                                                         }

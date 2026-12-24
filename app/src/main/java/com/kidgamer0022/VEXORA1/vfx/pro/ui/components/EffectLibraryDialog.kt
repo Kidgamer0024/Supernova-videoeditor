@@ -121,7 +121,10 @@ internal fun kernelBadgeLabel(kernel: EffectKernel): String = when (kernel) {
     EffectKernel.SKETCH_CONTOUR -> "RETRO"
     EffectKernel.AMBIENT_BACKDROP, EffectKernel.BOKEH_BACKDROP, EffectKernel.GRID_MATRIX,
     EffectKernel.PLASMA_WAVE, EffectKernel.AURORA_RIBBONS, EffectKernel.TUNNEL_RINGS,
-    EffectKernel.STARFIELD_WARP, EffectKernel.LIQUID_MESH, EffectKernel.RADIAL_CHECKER -> "BG"
+    EffectKernel.STARFIELD_WARP, EffectKernel.LIQUID_MESH, EffectKernel.RADIAL_CHECKER,
+    EffectKernel.CYBER_GRID_HORIZON, EffectKernel.FIREFLY_DRIFT, EffectKernel.PRISM_CAUSTICS,
+    EffectKernel.SOLAR_FLARE_ORB, EffectKernel.NEON_MATRIX_RAIN, EffectKernel.SILK_WAVES,
+    EffectKernel.HEX_HIVE_PULSE, EffectKernel.CONFETTI_BOKEH -> "BG"
     else -> "VFX"
 }
 
@@ -142,7 +145,9 @@ fun EffectLibraryDialog(
     onMoveEffectWindow: ((String, Long, Long?) -> Unit)? = null,
     onOpenVfxLab: (() -> Unit)? = null,
     onOpenNodeCompositor: (() -> Unit)? = null,
-    onOpenAiEffect: (() -> Unit)? = null
+    onOpenAiEffect: (() -> Unit)? = null,
+    onToggleEffectOptionKeyframe: ((String, String) -> Unit)? = null,
+    onToggleAllEffectKeyframes: ((String) -> Unit)? = null
 ) {
     val palette = studioPalette()
     val uiConfig = studioUiConfig()
@@ -616,7 +621,9 @@ fun EffectLibraryDialog(
                                         clipPlayheadOffsetMs = clipPlayheadOffsetMs,
                                         onMoveWindow = onMoveEffectWindow?.let { mover ->
                                             { startMs, durMs -> mover(fx.id, startMs, durMs) }
-                                        }
+                                        },
+                                        onToggleOptionKeyframe = onToggleEffectOptionKeyframe?.let { fn -> { key -> fn(fx.id, key) } },
+                                        onToggleAllKeyframes = onToggleAllEffectKeyframes?.let { fn -> { fn(fx.id) } }
                                     )
                                 }
                             }
@@ -2006,6 +2013,111 @@ internal fun EffectLivePreviewCanvas(
                             drawRect(primary.copy(alpha = 0.50f * fxStrength), topLeft = Offset(c * cSize + shift - cSize, r * cSize), size = Size(cSize, cSize))
                         }
                     }
+                }
+            }
+
+            EffectKernel.CYBER_GRID_HORIZON -> {
+                val hY = h * 0.44f
+                drawRect(Brush.verticalGradient(listOf(Color(0xFF0B051D), secondary.copy(alpha = 0.65f * fxStrength)), startY = 0f, endY = hY), size = Size(w, hY))
+                drawCircle(Brush.verticalGradient(listOf(Color(0xFFFFE066), secondary), startY = hY - h * 0.24f, endY = hY), radius = h * 0.16f, center = Offset(cx, hY - h * 0.04f))
+                drawRect(Color(0xFF060412), topLeft = Offset(0f, hY), size = Size(w, h - hY))
+                for (i in 0..6) {
+                    val t = ((i + phase) / 7f)
+                    val y = hY + t * t * (h - hY)
+                    drawLine(primary.copy(alpha = (0.35f + t * 0.65f) * fxStrength), Offset(0f, y), Offset(w, y), strokeWidth = 1.dp.toPx())
+                }
+                for (i in -4..4) {
+                    drawLine(secondary.copy(alpha = 0.55f * fxStrength), Offset(cx + i * w * 0.04f, hY), Offset(cx + i * w * 0.24f, h), strokeWidth = 1.dp.toPx())
+                }
+            }
+
+            EffectKernel.FIREFLY_DRIFT -> {
+                drawRect(Color(0xFF060B10))
+                for (i in 0..14) {
+                    val s = i * 1.618f
+                    val fx = cx + sin(rad + s * 5f) * w * 0.42f
+                    val fy = cy + cos(rad * 0.8f + s * 7f) * h * 0.38f
+                    val col = if (i % 2 == 0) primary else secondary
+                    drawCircle(Brush.radialGradient(listOf(col.copy(alpha = 0.85f * fxStrength), Color.Transparent), Offset(fx, fy), 9.dp.toPx()), radius = 9.dp.toPx(), center = Offset(fx, fy), blendMode = BlendMode.Screen)
+                }
+            }
+
+            EffectKernel.PRISM_CAUSTICS -> {
+                drawRect(Color(0xFF050B16))
+                for (b in 0..5) {
+                    val path = Path()
+                    val yb = h * (0.14f + b * 0.14f)
+                    for (s in 0..10) {
+                        val x = w * s / 10f
+                        val y = yb + sin(s * 0.8f + rad * 2f + b) * h * 0.08f
+                        if (s == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                    }
+                    val col = if (b % 2 == 0) primary else secondary
+                    drawPath(path, col.copy(alpha = 0.52f * fxStrength), style = Stroke(width = 4.dp.toPx()), blendMode = BlendMode.Screen)
+                }
+            }
+
+            EffectKernel.SOLAR_FLARE_ORB -> {
+                drawRect(Color(0xFF0F0604))
+                val r = h * 0.48f
+                drawCircle(Brush.radialGradient(listOf(Color(0xFFFFFAE0), primary, secondary.copy(alpha = 0.4f), Color.Transparent), Offset(cx, cy), r), radius = r, center = Offset(cx, cy), blendMode = BlendMode.Screen)
+            }
+
+            EffectKernel.NEON_MATRIX_RAIN -> {
+                drawRect(Color(0xFF030A06))
+                val cols = 12
+                for (c in 0 until cols) {
+                    val x = (c + 0.5f) * (w / cols)
+                    val yf = ((phase * (0.7f + (c % 4) * 0.25f) + c * 0.23f) % 1.2f) * h
+                    val col = if (c % 4 == 0) secondary else primary
+                    drawLine(Brush.verticalGradient(listOf(Color.Transparent, col.copy(alpha = 0.9f * fxStrength)), startY = yf - h * 0.4f, endY = yf), Offset(x, yf - h * 0.4f), Offset(x, yf), strokeWidth = 2.dp.toPx())
+                }
+            }
+
+            EffectKernel.SILK_WAVES -> {
+                drawRect(Color(0xFF0B0718))
+                for (l in 0..4) {
+                    val path = Path()
+                    val ym = h * (0.28f + l * 0.14f)
+                    path.moveTo(0f, h)
+                    for (s in 0..10) {
+                        val x = w * s / 10f
+                        path.lineTo(x, ym + sin(s * 0.7f + rad + l) * h * 0.12f)
+                    }
+                    path.lineTo(w, h)
+                    path.close()
+                    drawPath(path, (if (l % 2 == 0) primary else secondary).copy(alpha = 0.34f * fxStrength), blendMode = BlendMode.Screen)
+                }
+            }
+
+            EffectKernel.HEX_HIVE_PULSE -> {
+                drawRect(Color(0xFF070914))
+                val hr = h * 0.17f
+                for (r in 0..3) {
+                    for (c in 0..5) {
+                        val hx = c * hr * 1.7f + (if (r % 2 == 1) hr * 0.85f else 0f)
+                        val hy = r * hr * 1.45f
+                        val path = Path()
+                        for (v in 0..5) {
+                            val a = PI / 3.0 * v + PI / 6.0
+                            val px = hx + (hr * 0.85f * cos(a)).toFloat()
+                            val py = hy + (hr * 0.85f * sin(a)).toFloat()
+                            if (v == 0) path.moveTo(px, py) else path.lineTo(px, py)
+                        }
+                        path.close()
+                        val col = if ((r + c) % 2 == 0) primary else secondary
+                        drawPath(path, col.copy(alpha = 0.55f * fxStrength), style = Stroke(width = 1.dp.toPx()))
+                    }
+                }
+            }
+
+            EffectKernel.CONFETTI_BOKEH -> {
+                drawRect(Color(0xFF100A1B))
+                for (i in 0..12) {
+                    val x = ((i * 37) % 100) / 100f * w
+                    val y = (((phase + i * 0.17f) % 1.1f)) * h
+                    val col = when (i % 3) { 0 -> primary; 1 -> secondary; else -> Color(0xFFFFE691) }
+                    drawCircle(col.copy(alpha = 0.45f * fxStrength), radius = (4f + (i % 4) * 3f).dp.toPx(), center = Offset(x, y), blendMode = BlendMode.Screen)
                 }
             }
 

@@ -98,6 +98,11 @@ fun EffectsStackEditor(
     clipPlayheadOffsetMs: Long = 0L,
     onMoveEffectOrder: ((String, Boolean) -> Unit)? = null,
     onMoveEffectWindow: ((String, Long, Long?) -> Unit)? = null,
+    selectedEffectId: String? = null,
+    onSelectEffect: ((String) -> Unit)? = null,
+    onToggleEffectKeyframe: ((String) -> Unit)? = null,
+    onToggleEffectOptionKeyframe: ((String, String) -> Unit)? = null,
+    onToggleAllEffectKeyframes: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = studioPalette()
@@ -192,7 +197,13 @@ fun EffectsStackEditor(
                         clipPlayheadOffsetMs = clipPlayheadOffsetMs,
                         onMoveWindow = onMoveEffectWindow?.let { mover ->
                             { startMs, durMs -> mover(fx.id, startMs, durMs) }
-                        }
+                        },
+                        isSelected = selectedEffectId == fx.id,
+                        onSelect = onSelectEffect?.let { sel -> { sel(fx.id) } },
+                        onToggleKeyframe = onToggleEffectKeyframe?.let { tk -> { tk(fx.id) } },
+                        onToggleOptionKeyframe = onToggleEffectOptionKeyframe?.let { fn -> { key -> fn(fx.id, key) } },
+                        onToggleAllKeyframes = onToggleAllEffectKeyframes?.let { fn -> { fn(fx.id) } }
+                            ?: onToggleEffectKeyframe?.let { tk -> { tk(fx.id) } }
                     )
                 }
             }
@@ -226,7 +237,12 @@ internal fun EffectCard(
     onMoveOrder: ((Boolean) -> Unit)? = null,
     clipDurationMs: Long = 5000L,
     clipPlayheadOffsetMs: Long = 0L,
-    onMoveWindow: ((Long, Long?) -> Unit)? = null
+    onMoveWindow: ((Long, Long?) -> Unit)? = null,
+    isSelected: Boolean = false,
+    onSelect: (() -> Unit)? = null,
+    onToggleKeyframe: (() -> Unit)? = null,
+    onToggleOptionKeyframe: ((String) -> Unit)? = null,
+    onToggleAllKeyframes: (() -> Unit)? = null
 ) {
     val palette = studioPalette()
     val uiConfig = studioUiConfig()
@@ -352,7 +368,12 @@ internal fun EffectCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .border(strokeWidth, palette.border, RoundedCornerShape(14.dp)),
+                .border(
+                    if (isSelected) 1.5.dp else strokeWidth,
+                    if (isSelected) palette.accentPrimary else palette.border,
+                    RoundedCornerShape(14.dp)
+                )
+                .then(if (onSelect != null) Modifier.clickable { onSelect() } else Modifier),
             shape = RoundedCornerShape(14.dp),
             color = palette.surface
         ) {
@@ -452,7 +473,29 @@ internal fun EffectCard(
                         )
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (onToggleAllKeyframes != null) {
+                            val hasAllAtHead = effect.hasKeyframeAt(clipPlayheadOffsetMs)
+                            val kfCount = effect.allKeyframeTimesMs().size
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (hasAllAtHead) palette.accentTertiary.copy(alpha = 0.22f) else palette.surfaceVariant,
+                                border = BorderStroke(1.dp, if (hasAllAtHead) palette.accentTertiary else palette.border),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onToggleAllKeyframes() }
+                                    .testTag("fx_header_kf_all_${effect.id}")
+                            ) {
+                                Text(
+                                    text = if (kfCount > 0) "◆ All ($kfCount)" else "◆ All",
+                                    color = if (hasAllAtHead) palette.accentTertiary else palette.textPrimary,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
                         Surface(
                             shape = CircleShape,
                             color = palette.surfaceVariant,
@@ -506,49 +549,67 @@ internal fun EffectCard(
                             modifier = colMod,
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            EffectMockupSliderRow(
+                            val evalFx = remember(effect, clipPlayheadOffsetMs) { effect.evaluateAt(clipPlayheadOffsetMs) }
+                            val optionKfAction: (String) -> (() -> Unit)? = { key ->
+                                when {
+                                    onToggleOptionKeyframe != null -> { { onToggleOptionKeyframe(key) } }
+                                    key == VideoEffect.KEY_INTENSITY && onToggleKeyframe != null -> onToggleKeyframe
+                                    else -> null
+                                }
+                            }
+                            EffectKeyframeableSliderRow(
                                 icon = Icons.Default.AutoAwesome,
                                 label = "Mix",
-                                value = effect.intensity,
+                                value = evalFx.intensity,
                                 range = 0f..1f,
-                                accent = palette.textPrimary,
-                                display = "${(effect.intensity * 100).toInt()}%",
+                                display = "${(evalFx.intensity * 100).toInt()}%",
+                                hasKeyframe = effect.hasParamKeyframeAt(VideoEffect.KEY_INTENSITY, clipPlayheadOffsetMs),
+                                onToggleKf = optionKfAction(VideoEffect.KEY_INTENSITY),
+                                kfTestTag = "fx_card_keyframe_btn_${effect.id}",
                                 onValueChange = { onUpdate(effect.copy(intensity = it)) }
                             )
-                            EffectMockupSliderRow(
+                            EffectKeyframeableSliderRow(
                                 icon = Icons.Default.Speed,
                                 label = "Speed",
-                                value = effect.speed,
+                                value = evalFx.speed,
                                 range = 0.1f..3.0f,
-                                accent = palette.textPrimary,
-                                display = String.format(Locale.US, "%.1fx", effect.speed),
+                                display = String.format(Locale.US, "%.1fx", evalFx.speed),
+                                hasKeyframe = effect.hasParamKeyframeAt(VideoEffect.KEY_SPEED, clipPlayheadOffsetMs),
+                                onToggleKf = optionKfAction(VideoEffect.KEY_SPEED),
+                                kfTestTag = "fx_card_kf_speed_${effect.id}",
                                 onValueChange = { onUpdate(effect.copy(speed = it)) }
                             )
-                            EffectMockupSliderRow(
+                            EffectKeyframeableSliderRow(
                                 icon = Icons.Default.Star,
                                 label = effect.paramALabel,
-                                value = effect.paramA,
+                                value = evalFx.paramA,
                                 range = 0f..1f,
-                                accent = palette.textPrimary,
-                                display = "${(effect.paramA * 100).toInt()}%",
+                                display = "${(evalFx.paramA * 100).toInt()}%",
+                                hasKeyframe = effect.hasParamKeyframeAt(VideoEffect.KEY_PARAM_A, clipPlayheadOffsetMs),
+                                onToggleKf = optionKfAction(VideoEffect.KEY_PARAM_A),
+                                kfTestTag = "fx_card_kf_paramA_${effect.id}",
                                 onValueChange = { onUpdate(effect.copy(paramA = it)) }
                             )
-                            EffectMockupSliderRow(
+                            EffectKeyframeableSliderRow(
                                 icon = Icons.Default.Tune,
                                 label = effect.paramBLabel,
-                                value = effect.paramB,
+                                value = evalFx.paramB,
                                 range = 0f..1f,
-                                accent = palette.textPrimary,
-                                display = "${(effect.paramB * 100).toInt()}%",
+                                display = "${(evalFx.paramB * 100).toInt()}%",
+                                hasKeyframe = effect.hasParamKeyframeAt(VideoEffect.KEY_PARAM_B, clipPlayheadOffsetMs),
+                                onToggleKf = optionKfAction(VideoEffect.KEY_PARAM_B),
+                                kfTestTag = "fx_card_kf_paramB_${effect.id}",
                                 onValueChange = { onUpdate(effect.copy(paramB = it)) }
                             )
-                            EffectMockupSliderRow(
+                            EffectKeyframeableSliderRow(
                                 icon = Icons.Default.Cloud,
                                 label = effect.paramCLabel,
-                                value = effect.paramC,
+                                value = evalFx.paramC,
                                 range = 0f..1f,
-                                accent = palette.textPrimary,
-                                display = "${(effect.paramC * 100).toInt()}%",
+                                display = "${(evalFx.paramC * 100).toInt()}%",
+                                hasKeyframe = effect.hasParamKeyframeAt(VideoEffect.KEY_PARAM_C, clipPlayheadOffsetMs),
+                                onToggleKf = optionKfAction(VideoEffect.KEY_PARAM_C),
+                                kfTestTag = "fx_card_kf_paramC_${effect.id}",
                                 onValueChange = { onUpdate(effect.copy(paramC = it)) }
                             )
                         }
@@ -1736,6 +1797,63 @@ private fun EffectMockupSliderRow(
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                     modifier = Modifier.padding(horizontal = 4.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun EffectKeyframeableSliderRow(
+    icon: ImageVector,
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    display: String,
+    hasKeyframe: Boolean,
+    onToggleKf: (() -> Unit)?,
+    kfTestTag: String,
+    onValueChange: (Float) -> Unit
+) {
+    val palette = studioPalette()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 36.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Box(modifier = Modifier.weight(1f)) {
+            EffectMockupSliderRow(
+                icon = icon,
+                label = label,
+                value = value,
+                range = range,
+                accent = palette.textPrimary,
+                display = display,
+                onValueChange = onValueChange
+            )
+        }
+        if (onToggleKf != null) {
+            Surface(
+                color = if (hasKeyframe) palette.accentTertiary.copy(alpha = 0.22f) else palette.surfaceVariant,
+                shape = RoundedCornerShape(6.dp),
+                border = BorderStroke(
+                    1.dp,
+                    if (hasKeyframe) palette.accentTertiary else palette.border
+                ),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable { onToggleKf() }
+                    .testTag(kfTestTag)
+            ) {
+                Text(
+                    text = "◆",
+                    color = if (hasKeyframe) palette.accentTertiary else palette.textSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
                 )
             }
         }

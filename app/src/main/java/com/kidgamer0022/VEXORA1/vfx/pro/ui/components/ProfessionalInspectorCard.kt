@@ -261,6 +261,7 @@ internal fun ProfessionalInspectorCard(
                         when (activeToolTab) {
                             EditorToolTab.KEYFRAMES -> {
                                 if (targetClip != null) {
+                                    val isFxElSelected by viewModel.isEffectsAndElementsKeyframeSelected.collectAsState()
                                     KeyframeGraphEditor(
                                         clip = targetClip,
                                         currentTimeMs = currentTimeMs,
@@ -297,6 +298,17 @@ internal fun ProfessionalInspectorCard(
                                             viewModel.updatePivotKeyframeEasing(relTimeMs, easing)
                                         },
                                         onUpdatePivotValues = { px, py -> viewModel.setPivotPosition(px, py) },
+                                        onToggleEffectsAndElementsKeyframe = {
+                                            viewModel.toggleEffectsAndElementsKeyframe(targetClip.id)
+                                        },
+                                        onClearEffectsAndElementsKeyframes = {
+                                            viewModel.clearEffectsAndElementsKeyframes(targetClip.id)
+                                        },
+                                        onJumpToEffectsAndElementsKeyframe = { next ->
+                                            viewModel.jumpToEffectsAndElementsKeyframe(targetClip.id, next)
+                                        },
+                                        isEffectsAndElementsSelected = isFxElSelected,
+                                        onSelectEffectsAndElements = { viewModel.selectEffectsAndElementsKeyframe() },
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 } else {

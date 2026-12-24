@@ -5,6 +5,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -20,27 +21,29 @@ fun DrawScope.drawVectorShapeGeometry(
     strokeColor: Color,
     strokeWidth: Float,
     cornerRadius: Float = 16f,
-    alpha: Float = 1f
+    alpha: Float = 1f,
+    colorFilter: ColorFilter? = null
 ) {
     val half = shapeSize / 2f
 
     fun emitPath(path: Path) {
-        drawPath(path = path, color = fillColor, alpha = alpha)
+        drawPath(path = path, color = fillColor, alpha = alpha, colorFilter = colorFilter)
         if (strokeWidth > 0f) {
-            drawPath(path = path, color = strokeColor, style = Stroke(width = strokeWidth), alpha = alpha)
+            drawPath(path = path, color = strokeColor, style = Stroke(width = strokeWidth), alpha = alpha, colorFilter = colorFilter)
         }
     }
 
     when (type) {
         ShapeType.CIRCLE -> {
-            drawCircle(color = fillColor, radius = half, center = Offset.Zero, alpha = alpha)
+            drawCircle(color = fillColor, radius = half, center = Offset.Zero, alpha = alpha, colorFilter = colorFilter)
             if (strokeWidth > 0f) {
                 drawCircle(
                     color = strokeColor,
                     radius = half,
                     center = Offset.Zero,
                     style = Stroke(width = strokeWidth),
-                    alpha = alpha
+                    alpha = alpha,
+                    colorFilter = colorFilter
                 )
             }
         }
@@ -49,7 +52,8 @@ fun DrawScope.drawVectorShapeGeometry(
                 color = fillColor,
                 topLeft = Offset(-half, -half),
                 size = Size(shapeSize, shapeSize),
-                alpha = alpha
+                alpha = alpha,
+                colorFilter = colorFilter
             )
             if (strokeWidth > 0f) {
                 drawRect(
@@ -57,7 +61,8 @@ fun DrawScope.drawVectorShapeGeometry(
                     topLeft = Offset(-half, -half),
                     size = Size(shapeSize, shapeSize),
                     style = Stroke(width = strokeWidth),
-                    alpha = alpha
+                    alpha = alpha,
+                    colorFilter = colorFilter
                 )
             }
         }
@@ -68,7 +73,8 @@ fun DrawScope.drawVectorShapeGeometry(
                 topLeft = Offset(-half, -half),
                 size = Size(shapeSize, shapeSize),
                 cornerRadius = r,
-                alpha = alpha
+                alpha = alpha,
+                colorFilter = colorFilter
             )
             if (strokeWidth > 0f) {
                 drawRoundRect(
@@ -77,7 +83,8 @@ fun DrawScope.drawVectorShapeGeometry(
                     size = Size(shapeSize, shapeSize),
                     cornerRadius = r,
                     style = Stroke(width = strokeWidth),
-                    alpha = alpha
+                    alpha = alpha,
+                    colorFilter = colorFilter
                 )
             }
         }
@@ -90,7 +97,8 @@ fun DrawScope.drawVectorShapeGeometry(
                 topLeft = Offset(-rectW / 2f, -rectH / 2f),
                 size = Size(rectW, rectH),
                 cornerRadius = r,
-                alpha = alpha
+                alpha = alpha,
+                colorFilter = colorFilter
             )
             if (strokeWidth > 0f) {
                 drawRoundRect(
@@ -99,7 +107,8 @@ fun DrawScope.drawVectorShapeGeometry(
                     size = Size(rectW, rectH),
                     cornerRadius = r,
                     style = Stroke(width = strokeWidth),
-                    alpha = alpha
+                    alpha = alpha,
+                    colorFilter = colorFilter
                 )
             }
         }

@@ -80,7 +80,11 @@ fun ClipType.isQuickEditableRigOrGraphic(): Boolean =
         this == ClipType.NULL_OBJECT ||
         this == ClipType.CAMERA ||
         this == ClipType.SHAPE ||
-        this == ClipType.ADJUSTMENT
+        this == ClipType.ADJUSTMENT ||
+        this == ClipType.GRADIENT
+
+fun ClipItem.isQuickEditableLayer(): Boolean =
+    type.isQuickEditableRigOrGraphic() || isAnimatedBackgroundClip()
 
 @Composable
 private fun LayerEditDialogShell(
@@ -223,10 +227,13 @@ fun NullObjectEditDialog(
     onUpdateNullConfig: (NullConfig) -> Unit,
     onLinkParent: (childId: String, parentId: String?) -> Unit,
     onResetTransform: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    clipLocalMs: Long = 0L,
+    onToggleParamKeyframe: ((String, Float) -> Unit)? = null
 ) {
     val palette = studioPalette()
-    val nc = clip.nullConfig ?: NullConfig()
+    val rawNc = clip.nullConfig ?: NullConfig()
+    val nc = clip.evaluateNullAt(clip.startTimeMs + clipLocalMs) ?: rawNc
     val attachableChildren = project.tracks
         .flatMap { it.clips }
         .filter { it.id != clip.id && it.type != ClipType.AUDIO }
@@ -358,6 +365,9 @@ fun NullObjectEditDialog(
             value = nc.influence,
             range = 0f..1.5f,
             display = "${(nc.influence * 100).toInt()}%",
+            hasKeyframe = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.hasKeyframeAt(clip.elementParamKeyframes, "null_influence", clipLocalMs),
+            onToggleKeyframe = onToggleParamKeyframe?.let { fn -> { fn("null_influence", nc.influence) } },
+            kfTestTag = "null_kf_influence",
             onValueChange = { onUpdateNullConfig(nc.copy(influence = it)) }
         )
         LayerEditSliderRow(
@@ -365,6 +375,9 @@ fun NullObjectEditDialog(
             value = nc.anchorOffsetX,
             range = -200f..200f,
             display = "${nc.anchorOffsetX.toInt()}px",
+            hasKeyframe = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.hasKeyframeAt(clip.elementParamKeyframes, "null_anchorX", clipLocalMs),
+            onToggleKeyframe = onToggleParamKeyframe?.let { fn -> { fn("null_anchorX", nc.anchorOffsetX) } },
+            kfTestTag = "null_kf_anchor_x",
             onValueChange = { onUpdateNullConfig(nc.copy(anchorOffsetX = it)) }
         )
         LayerEditSliderRow(
@@ -372,6 +385,9 @@ fun NullObjectEditDialog(
             value = nc.anchorOffsetY,
             range = -200f..200f,
             display = "${nc.anchorOffsetY.toInt()}px",
+            hasKeyframe = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.hasKeyframeAt(clip.elementParamKeyframes, "null_anchorY", clipLocalMs),
+            onToggleKeyframe = onToggleParamKeyframe?.let { fn -> { fn("null_anchorY", nc.anchorOffsetY) } },
+            kfTestTag = "null_kf_anchor_y",
             onValueChange = { onUpdateNullConfig(nc.copy(anchorOffsetY = it)) }
         )
     }
@@ -381,10 +397,13 @@ fun NullObjectEditDialog(
 fun CameraRigEditDialog(
     clip: ClipItem,
     onUpdateCameraConfig: (CameraConfig) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    clipLocalMs: Long = 0L,
+    onToggleParamKeyframe: ((String, Float) -> Unit)? = null
 ) {
     val palette = studioPalette()
-    val cc = clip.cameraConfig ?: CameraConfig()
+    val rawCc = clip.cameraConfig ?: CameraConfig()
+    val cc = clip.evaluateCameraAt(clip.startTimeMs + clipLocalMs) ?: rawCc
 
     LayerEditDialogShell(
         title = "Edit Camera Rig",
@@ -430,6 +449,9 @@ fun CameraRigEditDialog(
             value = cc.zoom,
             range = 0.4f..3.0f,
             display = String.format(Locale.US, "%.2fx", cc.zoom),
+            hasKeyframe = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.hasKeyframeAt(clip.elementParamKeyframes, "cam_zoom", clipLocalMs),
+            onToggleKeyframe = onToggleParamKeyframe?.let { fn -> { fn("cam_zoom", cc.zoom) } },
+            kfTestTag = "camera_kf_zoom",
             onValueChange = { onUpdateCameraConfig(cc.copy(zoom = it)) }
         )
         LayerEditSliderRow(
@@ -437,6 +459,9 @@ fun CameraRigEditDialog(
             value = cc.panX,
             range = -300f..300f,
             display = "${cc.panX.toInt()}",
+            hasKeyframe = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.hasKeyframeAt(clip.elementParamKeyframes, "cam_panX", clipLocalMs),
+            onToggleKeyframe = onToggleParamKeyframe?.let { fn -> { fn("cam_panX", cc.panX) } },
+            kfTestTag = "camera_kf_pan_x",
             onValueChange = { onUpdateCameraConfig(cc.copy(panX = it)) }
         )
         LayerEditSliderRow(
@@ -444,6 +469,9 @@ fun CameraRigEditDialog(
             value = cc.panY,
             range = -300f..300f,
             display = "${cc.panY.toInt()}",
+            hasKeyframe = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.hasKeyframeAt(clip.elementParamKeyframes, "cam_panY", clipLocalMs),
+            onToggleKeyframe = onToggleParamKeyframe?.let { fn -> { fn("cam_panY", cc.panY) } },
+            kfTestTag = "camera_kf_pan_y",
             onValueChange = { onUpdateCameraConfig(cc.copy(panY = it)) }
         )
         LayerEditSliderRow(
@@ -451,6 +479,9 @@ fun CameraRigEditDialog(
             value = cc.rollDegrees,
             range = -45f..45f,
             display = "${cc.rollDegrees.toInt()}°",
+            hasKeyframe = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.hasKeyframeAt(clip.elementParamKeyframes, "cam_roll", clipLocalMs),
+            onToggleKeyframe = onToggleParamKeyframe?.let { fn -> { fn("cam_roll", cc.rollDegrees) } },
+            kfTestTag = "camera_kf_roll",
             onValueChange = { onUpdateCameraConfig(cc.copy(rollDegrees = it)) }
         )
         LayerEditSliderRow(
@@ -458,6 +489,9 @@ fun CameraRigEditDialog(
             value = cc.fovDegrees,
             range = 24f..110f,
             display = "${cc.fovDegrees.toInt()}°",
+            hasKeyframe = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.hasKeyframeAt(clip.elementParamKeyframes, "cam_fov", clipLocalMs),
+            onToggleKeyframe = onToggleParamKeyframe?.let { fn -> { fn("cam_fov", cc.fovDegrees) } },
+            kfTestTag = "camera_kf_fov",
             onValueChange = { onUpdateCameraConfig(cc.copy(fovDegrees = it)) }
         )
         LayerEditSliderRow(
@@ -465,6 +499,9 @@ fun CameraRigEditDialog(
             value = cc.handheldShake,
             range = 0f..1f,
             display = "${(cc.handheldShake * 100).toInt()}%",
+            hasKeyframe = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.hasKeyframeAt(clip.elementParamKeyframes, "cam_shake", clipLocalMs),
+            onToggleKeyframe = onToggleParamKeyframe?.let { fn -> { fn("cam_shake", cc.handheldShake) } },
+            kfTestTag = "camera_kf_shake",
             onValueChange = { onUpdateCameraConfig(cc.copy(handheldShake = it)) }
         )
         LayerEditSliderRow(
@@ -472,6 +509,9 @@ fun CameraRigEditDialog(
             value = cc.vignette,
             range = 0f..1f,
             display = "${(cc.vignette * 100).toInt()}%",
+            hasKeyframe = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.hasKeyframeAt(clip.elementParamKeyframes, "cam_vignette", clipLocalMs),
+            onToggleKeyframe = onToggleParamKeyframe?.let { fn -> { fn("cam_vignette", cc.vignette) } },
+            kfTestTag = "camera_kf_vignette",
             onValueChange = { onUpdateCameraConfig(cc.copy(vignette = it)) }
         )
     }
@@ -482,7 +522,9 @@ fun ShapeLayerEditDialog(
     clip: ClipItem,
     onUpdateShapeConfig: (ShapeConfig) -> Unit,
     onUpdateBlendMode: (ClipBlendMode) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    clipLocalMs: Long = 0L,
+    onToggleParamKeyframe: ((String, Float) -> Unit)? = null
 ) {
     val sc = clip.shapeConfig ?: ShapeConfig()
 
@@ -501,9 +543,80 @@ fun ShapeLayerEditDialog(
             shapeConfig = sc,
             blendMode = clip.blendMode,
             onUpdateShapeConfig = onUpdateShapeConfig,
-            onUpdateBlendMode = onUpdateBlendMode
+            onUpdateBlendMode = onUpdateBlendMode,
+            elementParamKeyframes = clip.elementParamKeyframes,
+            clipLocalMs = clipLocalMs,
+            onToggleParamKeyframe = onToggleParamKeyframe
         )
         Spacer(modifier = Modifier.height(2.dp))
+    }
+}
+
+@Composable
+fun GradientLayerEditDialog(
+    clip: ClipItem,
+    onUpdateGradientConfig: (com.kidgamer0022.VEXORA1.vfx.pro.model.GradientConfig) -> Unit,
+    onUpdateBlendMode: (ClipBlendMode) -> Unit,
+    onDismiss: () -> Unit,
+    clipLocalMs: Long = 0L,
+    onToggleParamKeyframe: ((String, Float) -> Unit)? = null
+) {
+    val gc = clip.gradientConfig ?: com.kidgamer0022.VEXORA1.vfx.pro.model.GradientConfig()
+    LayerEditDialogShell(
+        title = "Edit Gradient",
+        subtitle = clip.title,
+        icon = Icons.Default.AutoAwesome,
+        dialogTestTag = "gradient_edit_dialog",
+        onReset = {
+            onUpdateGradientConfig(com.kidgamer0022.VEXORA1.vfx.pro.model.GradientConfig())
+            onUpdateBlendMode(ClipBlendMode.NORMAL)
+        },
+        onDismiss = onDismiss
+    ) {
+        GradientOptionsCard(
+            gradientConfig = gc,
+            blendMode = clip.blendMode,
+            onUpdateGradientConfig = onUpdateGradientConfig,
+            onUpdateBlendMode = onUpdateBlendMode,
+            elementParamKeyframes = clip.elementParamKeyframes,
+            clipLocalMs = clipLocalMs,
+            onToggleParamKeyframe = onToggleParamKeyframe
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+    }
+}
+
+@Composable
+fun AnimatedBgLayerEditDialog(
+    clip: ClipItem,
+    onSaveAnimatedBg: (ClipItem) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = studioPalette()
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            color = palette.darkBg,
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(1.dp, palette.border),
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .heightIn(max = 660.dp)
+                .testTag("animated_bg_edit_dialog")
+        ) {
+            AnimatedBackgroundsMenu(
+                currentTimeMs = clip.startTimeMs,
+                initialClip = clip,
+                confirmLabel = "Save Background",
+                onCancel = onDismiss,
+                onAddAnimatedBgClip = { updated ->
+                    onSaveAnimatedBg(updated)
+                    onDismiss()
+                }
+            )
+        }
     }
 }
 
@@ -517,7 +630,10 @@ fun AdjustmentLayerEditDialog(
     onUpdateColorHex: (Long) -> Unit,
     onOpenFullColorGrading: () -> Unit,
     onOpenEffectsLibrary: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    clipLocalMs: Long = 0L,
+    onToggleEffectOptionKeyframe: ((String, String) -> Unit)? = null,
+    onToggleAllEffectKeyframes: ((String) -> Unit)? = null
 ) {
     AdjustmentLayerAdvancedDialogContent(
         clip = clip,
@@ -528,7 +644,10 @@ fun AdjustmentLayerEditDialog(
         onUpdateColorHex = onUpdateColorHex,
         onOpenFullColorGrading = onOpenFullColorGrading,
         onOpenEffectsLibrary = onOpenEffectsLibrary,
-        onDismiss = onDismiss
+        onDismiss = onDismiss,
+        clipLocalMs = clipLocalMs,
+        onToggleEffectOptionKeyframe = onToggleEffectOptionKeyframe,
+        onToggleAllEffectKeyframes = onToggleAllEffectKeyframes
     )
 }
 
@@ -566,6 +685,9 @@ private fun LayerEditSliderRow(
     value: Float,
     range: ClosedFloatingPointRange<Float>,
     display: String,
+    hasKeyframe: Boolean = false,
+    onToggleKeyframe: (() -> Unit)? = null,
+    kfTestTag: String? = null,
     onValueChange: (Float) -> Unit
 ) {
     val palette = studioPalette()
@@ -600,5 +722,29 @@ private fun LayerEditSliderRow(
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.width(46.dp)
         )
+        if (onToggleKeyframe != null) {
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = if (hasKeyframe) palette.accentTertiary.copy(alpha = 0.22f) else palette.cardBg,
+                border = BorderStroke(1.dp, if (hasKeyframe) palette.accentTertiary else palette.border),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable { onToggleKeyframe() }
+                    .let { m -> if (kfTestTag != null) m.testTag(kfTestTag) else m }
+            ) {
+                Box(
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "◆",
+                        color = if (hasKeyframe) palette.accentTertiary else palette.textMuted,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
     }
 }

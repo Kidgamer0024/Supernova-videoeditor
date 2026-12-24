@@ -87,34 +87,39 @@ fun ColorGradingMainPanel(
         LazyRow(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             if (onOpenAiColorist != null) {
                 item {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(palette.accentSecondary.copy(alpha = 0.2f))
-                            .border(1.dp, palette.accentSecondary, RoundedCornerShape(8.dp))
+                            .minimumInteractiveComponentSize()
                             .clickable { onOpenAiColorist() }
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                            .testTag("open_ai_colorist_button")
+                            .testTag("open_ai_colorist_button"),
+                        contentAlignment = Alignment.Center
                     ) {
                         Row(
+                            modifier = Modifier
+                                .height(28.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(palette.accentPrimary.copy(alpha = 0.16f))
+                                .border(1.dp, palette.accentPrimary, RoundedCornerShape(8.dp))
+                                .padding(horizontal = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.AutoAwesome,
-                                contentDescription = "AI Colorist",
-                                tint = palette.accentSecondary,
+                                contentDescription = "AI Colorize",
+                                tint = palette.accentPrimary,
                                 modifier = Modifier.size(13.dp)
                             )
                             Text(
                                 text = "AI Match",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = palette.accentSecondary,
+                                color = palette.accentPrimary,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.sp
                             )
@@ -127,14 +132,17 @@ fun ColorGradingMainPanel(
                     Box(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(palette.accentPrimary.copy(alpha = 0.16f))
-                            .border(1.dp, palette.accentPrimary, RoundedCornerShape(8.dp))
                             .clickable { onOpenAiRelight() }
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                            .testTag("open_ai_relight_button")
+                            .testTag("open_ai_relight_button"),
+                        contentAlignment = Alignment.Center
                     ) {
                         Row(
+                            modifier = Modifier
+                                .height(28.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(palette.accentPrimary.copy(alpha = 0.16f))
+                                .border(1.dp, palette.accentPrimary, RoundedCornerShape(8.dp))
+                                .padding(horizontal = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -159,36 +167,48 @@ fun ColorGradingMainPanel(
                 val isSelected = tab == subTab
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (isSelected) palette.accentContainer else palette.surfaceVariant)
-                        .border(
-                            1.dp,
-                            if (isSelected) palette.accentPrimary else palette.border,
-                            RoundedCornerShape(8.dp)
-                        )
-                        .clickable { subTab = tab }
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                        .minimumInteractiveComponentSize()
+                        .clickable { subTab = tab },
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = tab.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (isSelected) palette.onAccentContainer else palette.textSecondary,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                        fontSize = 11.sp
-                    )
+                    Box(
+                        modifier = Modifier
+                            .height(28.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (isSelected) palette.accentContainer else palette.surfaceVariant)
+                            .border(
+                                1.dp,
+                                if (isSelected) palette.accentPrimary else palette.border,
+                                RoundedCornerShape(8.dp)
+                            )
+                            .padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = tab.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isSelected) palette.onAccentContainer else palette.textSecondary,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                            fontSize = 11.sp
+                        )
+                    }
                 }
             }
             item {
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(palette.surfaceVariant)
-                        .border(1.dp, palette.border, RoundedCornerShape(8.dp))
+                        .minimumInteractiveComponentSize()
                         .clickable { onUpdateSettings(ColorGradingSettings()) }
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                        .testTag("color_grading_reset_button")
+                        .testTag("color_grading_reset_button"),
+                    contentAlignment = Alignment.Center
                 ) {
                     Row(
+                        modifier = Modifier
+                            .height(28.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(palette.surfaceVariant)
+                            .border(1.dp, palette.border, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {

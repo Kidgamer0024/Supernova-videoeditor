@@ -105,13 +105,16 @@ import com.kidgamer0022.VEXORA1.vfx.pro.ui.components.EditorBottomBar
 import com.kidgamer0022.VEXORA1.vfx.pro.ui.components.EditorDockOption
 import com.kidgamer0022.VEXORA1.vfx.pro.ui.components.EffectLibraryDialog
 import com.kidgamer0022.VEXORA1.vfx.pro.ui.components.ExportRenderDialog
+import com.kidgamer0022.VEXORA1.vfx.pro.ui.components.AnimatedBgLayerEditDialog
 import com.kidgamer0022.VEXORA1.vfx.pro.ui.components.CameraRigEditDialog
+import com.kidgamer0022.VEXORA1.vfx.pro.ui.components.GradientLayerEditDialog
 import com.kidgamer0022.VEXORA1.vfx.pro.ui.components.KeyframeGraphEditor
 import com.kidgamer0022.VEXORA1.vfx.pro.ui.components.LayoutConfigDialog
 import com.kidgamer0022.VEXORA1.vfx.pro.ui.components.LightStudioEditDialog
 import com.kidgamer0022.VEXORA1.vfx.pro.ui.components.MaskingToolEditor
 import com.kidgamer0022.VEXORA1.vfx.pro.ui.components.NullObjectEditDialog
 import com.kidgamer0022.VEXORA1.vfx.pro.ui.components.ShapeLayerEditDialog
+import com.kidgamer0022.VEXORA1.vfx.pro.ui.components.isQuickEditableLayer
 import com.kidgamer0022.VEXORA1.vfx.pro.ui.components.Model3DEditorPanel
 import com.kidgamer0022.VEXORA1.vfx.pro.ui.components.MoveTransformPanel
 import com.kidgamer0022.VEXORA1.vfx.pro.ui.components.OpticalFiltersDialog
@@ -153,10 +156,12 @@ fun EditorScreen(
     val isPlaying by viewModel.playbackEngine.isPlaying.collectAsState()
 
     val selectedClipId by viewModel.selectedClipId.collectAsState()
+    val selectedEffectId by viewModel.selectedEffectId.collectAsState()
     val selectedMaskId by viewModel.selectedMaskId.collectAsState()
     val isMaskCanvasDragEnabled by viewModel.isMaskCanvasDragEnabled.collectAsState()
     val activeToolTab by viewModel.activeToolTab.collectAsState()
     val activeProperty by viewModel.activeProperty.collectAsState()
+    val isEffectsAndElementsSelected by viewModel.isEffectsAndElementsKeyframeSelected.collectAsState()
 
     val showScopes by viewModel.showScopes.collectAsState()
     val selectedScope by viewModel.selectedScope.collectAsState()
@@ -210,17 +215,20 @@ fun EditorScreen(
     var activeProHubTab by remember { mutableStateOf<ProHubTab?>(null) }
     var activeAiSuiteTab by remember { mutableStateOf<AiSuiteTab?>(null) }
     var editingLayerClipId by remember { mutableStateOf<String?>(null) }
+    var showInlineFxOptions by remember { mutableStateOf(false) }
 
     val openLayerEditDialog: (String) -> Unit = { clipId ->
         val target = project.findClip(clipId)
         if (target != null) {
             viewModel.selectClip(target.id)
-            when (target.type) {
-                ClipType.LIGHT -> viewModel.openLightStudioForClip(target.id)
-                ClipType.NULL_OBJECT,
-                ClipType.CAMERA,
-                ClipType.SHAPE,
-                ClipType.ADJUSTMENT -> editingLayerClipId = target.id
+            when {
+                target.type == ClipType.LIGHT -> viewModel.openLightStudioForClip(target.id)
+                target.type == ClipType.NULL_OBJECT ||
+                    target.type == ClipType.CAMERA ||
+                    target.type == ClipType.SHAPE ||
+                    target.type == ClipType.ADJUSTMENT ||
+                    target.type == ClipType.GRADIENT ||
+                    target.isAnimatedBackgroundClip() -> editingLayerClipId = target.id
                 else -> Unit
             }
         }
@@ -338,9 +346,28 @@ fun EditorScreen(
             containerColor = Color.Transparent,
             bottomBar = {
                 if (!isProfessionalUi) {
+                    val dockClipLocalMs = selectedClip?.let {
+                        (viewModel.playbackEngine.currentTimeMs.value - it.startTimeMs).coerceIn(0L, it.durationMs.coerceAtLeast(1L))
+                    } ?: 0L
                     EditorBottomBar(
                         hasSelectedClip = selectedClip != null,
                         selectedClipType = selectedClip?.type,
+                        selectedClipIsQuickEditable = selectedClip?.isQuickEditableLayer() == true,
+                        activeClipEffects = selectedClip?.effects.orEmpty(),
+                        selectedEffectId = selectedEffectId,
+                        clipLocalMs = dockClipLocalMs,
+                        showInlineFxOptions = showInlineFxOptions,
+                        onToggleInlineFxOptions = { showInlineFxOptions = it },
+                        onSelectEffect = { fxId ->
+                            selectedClip?.let { viewModel.selectEffect(it.id, fxId) }
+                        },
+                        onUpdateEffect = { viewModel.updateEffect(it) },
+                        onToggleEffectOptionKeyframe = { fxId, key ->
+                            selectedClip?.let { viewModel.toggleEffectOptionKeyframe(it.id, fxId, key) }
+                        },
+                        onToggleAllEffectKeyframes = { fxId ->
+                            selectedClip?.let { viewModel.toggleAllEffectKeyframes(it.id, fxId) }
+                        },
                         isSelectedClipLinked = resolvedTargetClip?.isLocked == true,
                         isSelectedClipReversed = selectedClip?.isReversed == true,
                         isTransformActive = activeToolTab == EditorToolTab.TRANSFORM,
@@ -352,6 +379,7 @@ fun EditorScreen(
                             when (option) {
                                 EditorDockOption.ADD -> viewModel.openAddLayerOnTab(AddLayerTab.MEDIA)
                                 EditorDockOption.CLIP_EDIT -> selectedClip?.let { openLayerEditDialog(it.id) }
+                                EditorDockOption.CLIP_FX_OPTIONS -> showInlineFxOptions = !showInlineFxOptions
                                 EditorDockOption.LINK -> viewModel.toggleSelectedClipLink()
                                 EditorDockOption.LAYOUT -> viewModel.setShowLayoutDialog(true)
                                 EditorDockOption.REMOVE_BG -> viewModel.applyQuickRemoveBg(context)
@@ -958,6 +986,12 @@ fun EditorScreen(
                                 onDeleteTrack = { id -> viewModel.deleteTrack(id) },
                                 onMoveClipTiming = { id, s, d -> viewModel.moveClipTimingFromOptions(id, s, d) },
                                 onMoveEffectWindow = { clipId, fxId, s, d -> viewModel.moveEffectWindow(clipId, fxId, s, d) },
+                                selectedEffectId = selectedEffectId,
+                                onSelectEffect = { clipId, fxId -> viewModel.selectEffect(clipId, fxId) },
+                                onToggleEffectKeyframe = { clipId, fxId, tMs -> viewModel.toggleEffectKeyframe(clipId, fxId, tMs) },
+                                onToggleEffectsAndElementsKeyframe = { clipId -> viewModel.toggleEffectsAndElementsKeyframe(clipId) },
+                                isEffectsAndElementsSelected = isEffectsAndElementsSelected,
+                                onSelectEffectsAndElements = { viewModel.selectEffectsAndElementsKeyframe() },
                                 showAssistBar = !isSimpleUi,
                                 showKeyframeControls = !isSimpleUi,
                                 showLiveRamToggle = !isSimpleUi,
@@ -1050,6 +1084,17 @@ fun EditorScreen(
                                     onUpdatePivotValues = { px, py ->
                                         viewModel.setPivotPosition(px, py)
                                     },
+                                    onToggleEffectsAndElementsKeyframe = {
+                                        viewModel.toggleEffectsAndElementsKeyframe(selectedClip.id)
+                                    },
+                                    onClearEffectsAndElementsKeyframes = {
+                                        viewModel.clearEffectsAndElementsKeyframes(selectedClip.id)
+                                    },
+                                    onJumpToEffectsAndElementsKeyframe = { next ->
+                                        viewModel.jumpToEffectsAndElementsKeyframe(selectedClip.id, next)
+                                    },
+                                    isEffectsAndElementsSelected = isEffectsAndElementsSelected,
+                                    onSelectEffectsAndElements = { viewModel.selectEffectsAndElementsKeyframe() },
                                     modifier = Modifier.fillMaxSize()
                                 )
                             } else {
@@ -1487,6 +1532,12 @@ fun EditorScreen(
                     viewModel.setShowEffectLibrary(false)
                     activeAiSuiteTab = AiSuiteTab.EFFECT
                 },
+                onToggleEffectOptionKeyframe = { fxId, key ->
+                    fxTarget?.let { viewModel.toggleEffectOptionKeyframe(it.id, fxId, key) }
+                },
+                onToggleAllEffectKeyframes = { fxId ->
+                    fxTarget?.let { viewModel.toggleAllEffectKeyframes(it.id, fxId) }
+                },
                 onDismiss = { viewModel.setShowEffectLibrary(false) }
             )
         }
@@ -1712,9 +1763,20 @@ fun EditorScreen(
 
         val lightStudioTarget = lightStudioEditingClipId?.let { project.findClip(it) }
         if (lightStudioTarget != null && lightStudioTarget.type == ClipType.LIGHT) {
+            val lightPlayheadMs by viewModel.playbackEngine.currentTimeMs.collectAsState()
+            val lightLocalMs = (lightPlayheadMs - lightStudioTarget.startTimeMs)
+                .coerceIn(0L, lightStudioTarget.durationMs.coerceAtLeast(1L))
+            val evaluatedLight = lightStudioTarget.evaluateLightAt(lightPlayheadMs)
+                ?: lightStudioTarget.lightConfig
+                ?: com.kidgamer0022.VEXORA1.vfx.pro.model.LightConfig()
             LightStudioEditDialog(
-                initialConfig = lightStudioTarget.lightConfig ?: com.kidgamer0022.VEXORA1.vfx.pro.model.LightConfig(),
+                initialConfig = evaluatedLight,
                 initialBlendMode = lightStudioTarget.blendMode,
+                elementParamKeyframes = lightStudioTarget.elementParamKeyframes,
+                clipLocalMs = lightLocalMs,
+                onToggleParamKeyframe = { key, value ->
+                    viewModel.toggleElementParamKeyframe(lightStudioTarget.id, key, value)
+                },
                 onConfirm = { updatedLightCfg, updatedBlend ->
                     viewModel.updateLightConfig(lightStudioTarget.id, updatedLightCfg)
                     viewModel.updateClipBlendMode(lightStudioTarget.id, updatedBlend)
@@ -1726,6 +1788,9 @@ fun EditorScreen(
 
         val editLayerTarget = editingLayerClipId?.let { project.findClip(it) }
         if (editLayerTarget != null) {
+            val dialogPlayheadMs by viewModel.playbackEngine.currentTimeMs.collectAsState()
+            val editLocalMs = (dialogPlayheadMs - editLayerTarget.startTimeMs)
+                .coerceIn(0L, editLayerTarget.durationMs.coerceAtLeast(1L))
             when (editLayerTarget.type) {
                 ClipType.NULL_OBJECT -> {
                     NullObjectEditDialog(
@@ -1734,6 +1799,10 @@ fun EditorScreen(
                         onUpdateNullConfig = { cfg -> viewModel.updateNullConfig(editLayerTarget.id, cfg) },
                         onLinkParent = { childId, parentId -> viewModel.linkClipToParent(childId, parentId) },
                         onResetTransform = { viewModel.resetClipTransform(editLayerTarget.id) },
+                        clipLocalMs = editLocalMs,
+                        onToggleParamKeyframe = { key, value ->
+                            viewModel.toggleElementParamKeyframe(editLayerTarget.id, key, value)
+                        },
                         onDismiss = { editingLayerClipId = null }
                     )
                 }
@@ -1741,6 +1810,10 @@ fun EditorScreen(
                     CameraRigEditDialog(
                         clip = editLayerTarget,
                         onUpdateCameraConfig = { cfg -> viewModel.updateCameraConfig(editLayerTarget.id, cfg) },
+                        clipLocalMs = editLocalMs,
+                        onToggleParamKeyframe = { key, value ->
+                            viewModel.toggleElementParamKeyframe(editLayerTarget.id, key, value)
+                        },
                         onDismiss = { editingLayerClipId = null }
                     )
                 }
@@ -1749,6 +1822,22 @@ fun EditorScreen(
                         clip = editLayerTarget,
                         onUpdateShapeConfig = { cfg -> viewModel.updateShapeConfig(editLayerTarget.id, cfg) },
                         onUpdateBlendMode = { mode -> viewModel.updateClipBlendMode(editLayerTarget.id, mode) },
+                        clipLocalMs = editLocalMs,
+                        onToggleParamKeyframe = { key, value ->
+                            viewModel.toggleElementParamKeyframe(editLayerTarget.id, key, value)
+                        },
+                        onDismiss = { editingLayerClipId = null }
+                    )
+                }
+                ClipType.GRADIENT -> {
+                    GradientLayerEditDialog(
+                        clip = editLayerTarget,
+                        onUpdateGradientConfig = { cfg -> viewModel.updateGradientConfig(editLayerTarget.id, cfg) },
+                        onUpdateBlendMode = { mode -> viewModel.updateClipBlendMode(editLayerTarget.id, mode) },
+                        clipLocalMs = editLocalMs,
+                        onToggleParamKeyframe = { key, value ->
+                            viewModel.toggleElementParamKeyframe(editLayerTarget.id, key, value)
+                        },
                         onDismiss = { editingLayerClipId = null }
                     )
                 }
@@ -1768,11 +1857,26 @@ fun EditorScreen(
                             viewModel.selectClip(editLayerTarget.id)
                             viewModel.setShowEffectLibrary(true)
                         },
+                        clipLocalMs = editLocalMs,
+                        onToggleEffectOptionKeyframe = { fxId, key ->
+                            viewModel.toggleEffectOptionKeyframe(editLayerTarget.id, fxId, key)
+                        },
+                        onToggleAllEffectKeyframes = { fxId ->
+                            viewModel.toggleAllEffectKeyframes(editLayerTarget.id, fxId)
+                        },
                         onDismiss = { editingLayerClipId = null }
                     )
                 }
                 else -> {
-                    editingLayerClipId = null
+                    if (editLayerTarget.isAnimatedBackgroundClip()) {
+                        AnimatedBgLayerEditDialog(
+                            clip = editLayerTarget,
+                            onSaveAnimatedBg = { updated -> viewModel.updateAnimatedBgClip(updated) },
+                            onDismiss = { editingLayerClipId = null }
+                        )
+                    } else {
+                        editingLayerClipId = null
+                    }
                 }
             }
         }

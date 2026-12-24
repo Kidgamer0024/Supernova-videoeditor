@@ -900,7 +900,7 @@ class MotionCutTest {
         assertEquals(0, cinematic.second % 2)
 
         assertEquals("My_Summer_Vlog_2026", com.kidgamer0022.VEXORA1.vfx.pro.engine.VideoExporter.sanitizeFileName("  My Summer Vlog! (2026) "))
-        assertEquals("NovaCut_Export", com.kidgamer0022.VEXORA1.vfx.pro.engine.VideoExporter.sanitizeFileName("   ///   "))
+        assertEquals("Vexora_Export", com.kidgamer0022.VEXORA1.vfx.pro.engine.VideoExporter.sanitizeFileName("   ///   "))
     }
 
     @Test
@@ -2244,7 +2244,7 @@ class MotionCutTest {
     @Test
     fun testExpanded68EffectCatalogCustomizationsAndJsonRoundtrip() {
         val presets = com.kidgamer0022.VEXORA1.vfx.pro.data.EffectCatalog.allPresets
-        assertEquals(70, com.kidgamer0022.VEXORA1.vfx.pro.model.EffectKernel.entries.size)
+        assertEquals(78, com.kidgamer0022.VEXORA1.vfx.pro.model.EffectKernel.entries.size)
         assertEquals(com.kidgamer0022.VEXORA1.vfx.pro.model.EffectKernel.entries.toSet(), presets.map { it.kernel }.toSet())
 
         val bannedTokens = listOf("cyber", "alight", "gold motion", "ultra motion", "node video", "capcut")
@@ -6256,6 +6256,173 @@ class MotionCutTest {
         val isolated = com.kidgamer0022.VEXORA1.vfx.pro.engine.VideoVfxProEngine.isolateSpeechPcm(pcm, 44100, 0.7f)
         assertEquals(pcm.size, isolated.size)
     }
-}
 
+    @Test
+    fun testEffectsAndElementsKeyframesAndAdjustmentEffects() {
+        val repo = com.kidgamer0022.VEXORA1.vfx.pro.data.ProjectRepository()
+        val vm = com.kidgamer0022.VEXORA1.vfx.pro.ui.EditorViewModel(repository = repo)
+
+        // 1. Adjustment Layer with an effect starting at 1000ms
+        val adjFx = com.kidgamer0022.VEXORA1.vfx.pro.model.VideoEffect(
+            id = "adj_fx_glow",
+            customName = "Glow",
+            type = com.kidgamer0022.VEXORA1.vfx.pro.model.EffectType.GLOW,
+            intensity = 0.2f,
+            startOffsetMs = 0L,
+            durationMs = 2000L
+        )
+        val adjClip = com.kidgamer0022.VEXORA1.vfx.pro.model.ClipItem(
+            id = "adj_kf_clip",
+            title = "Adjust Layer",
+            type = com.kidgamer0022.VEXORA1.vfx.pro.model.ClipType.ADJUSTMENT,
+            startTimeMs = 1000L,
+            durationMs = 2000L,
+            effects = listOf(adjFx)
+        )
+        vm.addClip(adjClip)
+
+        // Record KF 1 at local 0ms (global 1000ms)
+        vm.seek(1000L)
+        vm.toggleEffectsAndElementsKeyframe("adj_kf_clip", 1000L)
+        var updatedAdj = vm.currentProject.value.findClip("adj_kf_clip")!!
+        assertTrue(updatedAdj.hasEffectsOrElementsKeyframeAt(1000L))
+        assertTrue(updatedAdj.effects.first().hasKeyframeAt(0L))
+
+        // Move playhead to local 1000ms (global 2000ms) and update adjustment effect intensity -> auto-records KF 2
+        vm.seek(2000L)
+        vm.updateClipEffectsById(
+            "adj_kf_clip",
+            listOf(updatedAdj.effects.first().copy(intensity = 0.8f))
+        )
+        updatedAdj = vm.currentProject.value.findClip("adj_kf_clip")!!
+        assertTrue(updatedAdj.effects.first().hasKeyframeAt(1000L))
+        val midFx = updatedAdj.effects.first().evaluateAt(500L)
+        assertEquals(0.5f, midFx.intensity, 0.05f)
+
+        // Toggling at existing timestamp removes the keyframe
+        vm.toggleEffectsAndElementsKeyframe("adj_kf_clip", 2000L)
+        updatedAdj = vm.currentProject.value.findClip("adj_kf_clip")!!
+        assertFalse(updatedAdj.effects.first().hasKeyframeAt(1000L))
+
+        // 2. Camera Element keyframe + auto-record + interpolation
+        val camClip = com.kidgamer0022.VEXORA1.vfx.pro.model.ClipItem(
+            id = "cam_kf_clip",
+            title = "Camera Rig",
+            type = com.kidgamer0022.VEXORA1.vfx.pro.model.ClipType.CAMERA,
+            startTimeMs = 0L,
+            durationMs = 2000L,
+            cameraConfig = com.kidgamer0022.VEXORA1.vfx.pro.model.CameraConfig(zoom = 1.0f, panX = 0f)
+        )
+        vm.addClip(camClip)
+        vm.seek(0L)
+        vm.toggleEffectsAndElementsKeyframe("cam_kf_clip", 0L)
+        vm.seek(1000L)
+        vm.updateCameraConfig(
+            "cam_kf_clip",
+            com.kidgamer0022.VEXORA1.vfx.pro.model.CameraConfig(zoom = 2.0f, panX = 100f)
+        )
+        val updatedCam = vm.currentProject.value.findClip("cam_kf_clip")!!
+        assertEquals(1.5f, updatedCam.evaluateCameraAt(500L)!!.zoom, 0.05f)
+        assertEquals(50f, updatedCam.evaluateCameraAt(500L)!!.panX, 1f)
+
+        // 3. Shape & Gradient & Light & Null Element keyframe evaluation
+        val shapeClip = com.kidgamer0022.VEXORA1.vfx.pro.model.ClipItem(
+            id = "shape_kf_clip",
+            title = "Shape Box",
+            type = com.kidgamer0022.VEXORA1.vfx.pro.model.ClipType.SHAPE,
+            startTimeMs = 0L,
+            durationMs = 2000L,
+            shapeConfig = com.kidgamer0022.VEXORA1.vfx.pro.model.ShapeConfig(strokeWidth = 2f, cornerRadius = 4f)
+        )
+        vm.addClip(shapeClip)
+        vm.seek(0L)
+        vm.toggleEffectsAndElementsKeyframe("shape_kf_clip", 0L)
+        vm.seek(1000L)
+        vm.updateShapeConfig(
+            "shape_kf_clip",
+            com.kidgamer0022.VEXORA1.vfx.pro.model.ShapeConfig(strokeWidth = 10f, cornerRadius = 24f)
+        )
+        val updatedShape = vm.currentProject.value.findClip("shape_kf_clip")!!
+        assertEquals(6f, updatedShape.evaluateShapeAt(500L)!!.strokeWidth, 0.1f)
+        assertEquals(14f, updatedShape.evaluateShapeAt(500L)!!.cornerRadius, 0.2f)
+
+        val lightClip = com.kidgamer0022.VEXORA1.vfx.pro.model.ClipItem(
+            id = "light_kf_clip",
+            title = "Key Light",
+            type = com.kidgamer0022.VEXORA1.vfx.pro.model.ClipType.LIGHT,
+            startTimeMs = 0L,
+            durationMs = 2000L,
+            lightConfig = com.kidgamer0022.VEXORA1.vfx.pro.model.LightConfig(intensity = 0.4f, radius = 100f)
+        )
+        vm.addClip(lightClip)
+        vm.seek(0L)
+        vm.toggleEffectsAndElementsKeyframe("light_kf_clip", 0L)
+        vm.seek(1000L)
+        vm.updateLightConfig(
+            "light_kf_clip",
+            com.kidgamer0022.VEXORA1.vfx.pro.model.LightConfig(intensity = 1.6f, radius = 300f)
+        )
+        val updatedLight = vm.currentProject.value.findClip("light_kf_clip")!!
+        assertEquals(1.0f, updatedLight.evaluateLightAt(500L)!!.intensity, 0.05f)
+        assertEquals(200f, updatedLight.evaluateLightAt(500L)!!.radius, 2f)
+
+        val nullClip = com.kidgamer0022.VEXORA1.vfx.pro.model.ClipItem(
+            id = "null_kf_clip",
+            title = "Null Rig",
+            type = com.kidgamer0022.VEXORA1.vfx.pro.model.ClipType.NULL_OBJECT,
+            startTimeMs = 0L,
+            durationMs = 2000L,
+            nullConfig = com.kidgamer0022.VEXORA1.vfx.pro.model.NullConfig(influence = 0.2f, anchorOffsetX = 0f)
+        )
+        vm.addClip(nullClip)
+        vm.seek(0L)
+        vm.toggleEffectsAndElementsKeyframe("null_kf_clip", 0L)
+        vm.seek(1000L)
+        vm.updateNullConfig(
+            "null_kf_clip",
+            com.kidgamer0022.VEXORA1.vfx.pro.model.NullConfig(influence = 1.0f, anchorOffsetX = 200f)
+        )
+        val updatedNull = vm.currentProject.value.findClip("null_kf_clip")!!
+        assertEquals(0.6f, updatedNull.evaluateNullAt(500L)!!.influence, 0.05f)
+        assertEquals(100f, updatedNull.evaluateNullAt(500L)!!.anchorOffsetX, 2f)
+
+        // Clear keyframes resets both effect and element keyframes
+        vm.clearEffectsAndElementsKeyframes("adj_kf_clip")
+        assertTrue(vm.currentProject.value.findClip("adj_kf_clip")!!.allEffectsAndElementsKeyframeTimesMs().isEmpty())
+        vm.clearEffectsAndElementsKeyframes("cam_kf_clip")
+        assertTrue(vm.currentProject.value.findClip("cam_kf_clip")!!.allEffectsAndElementsKeyframeTimesMs().isEmpty())
+    }
+
+    @Test
+    fun testExportNotificationHelperPostsExactTitleWhenPermitted() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val notifManager = app.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        val shadowApp = org.robolectric.Shadows.shadowOf(app)
+        val shadowNotifManager = org.robolectric.Shadows.shadowOf(notifManager)
+
+        // When POST_NOTIFICATIONS is denied on SDK 36, helper handles it gracefully without crashing
+        shadowApp.denyPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val deniedResult = com.kidgamer0022.VEXORA1.vfx.pro.engine.ExportNotificationHelper.showProjectExportedNotification(
+            context = app,
+            projectTitle = "My Reel",
+            displayLocation = "Movies/VEXORA/My_Reel.mp4"
+        )
+        assertFalse(deniedResult)
+        assertTrue(shadowNotifManager.allNotifications.isEmpty())
+
+        // When granted, posts notification titled "Your project is fully exported"
+        shadowApp.grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val grantedResult = com.kidgamer0022.VEXORA1.vfx.pro.engine.ExportNotificationHelper.showProjectExportedNotification(
+            context = app,
+            projectTitle = "My Reel",
+            displayLocation = "Movies/VEXORA/My_Reel.mp4"
+        )
+        assertTrue(grantedResult)
+        val posted = shadowNotifManager.allNotifications
+        assertEquals(1, posted.size)
+        val extras = posted.first().extras
+        assertEquals("Your project is fully exported", extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString())
+        assertTrue(extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString()?.contains("My Reel") == true)
+    }
+}
 

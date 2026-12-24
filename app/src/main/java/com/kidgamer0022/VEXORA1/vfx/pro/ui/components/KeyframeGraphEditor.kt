@@ -126,9 +126,15 @@ fun KeyframeGraphEditor(
     onClearPivotKeyframes: () -> Unit = { onClearTrack(AnimatableProperty.PIVOT_X) },
     onUpdatePivotEasing: (Long, EasingType) -> Unit = { _, _ -> },
     onUpdatePivotValues: (Float, Float) -> Unit = { x, _ -> onUpdateValue(AnimatableProperty.PIVOT_X, x) },
+    onToggleEffectsAndElementsKeyframe: () -> Unit = {},
+    onClearEffectsAndElementsKeyframes: () -> Unit = {},
+    onJumpToEffectsAndElementsKeyframe: (Boolean) -> Unit = {},
+    isEffectsAndElementsSelected: Boolean = false,
+    onSelectEffectsAndElements: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = studioPalette()
+    var showEffectsAndElementsMode by remember(clip.id, isEffectsAndElementsSelected) { mutableStateOf(isEffectsAndElementsSelected) }
     val isMoveMode = selectedProperty == AnimatableProperty.POSITION_X || selectedProperty == AnimatableProperty.POSITION_Y
     val isPivotMode = selectedProperty == AnimatableProperty.PIVOT_X || selectedProperty == AnimatableProperty.PIVOT_Y
     val effectiveProperty = when (selectedProperty) {
@@ -233,12 +239,59 @@ fun KeyframeGraphEditor(
                 )
             }
         }
+        val fxElTimes = remember(clip.effects, clip.elementParamKeyframes) {
+            clip.allEffectsAndElementsKeyframeTimesMs()
+        }
+        val hasFxElAtPlayhead = clip.hasEffectsOrElementsKeyframeAt(currentTimeMs)
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            item(key = "effects_and_elements_chip") {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (showEffectsAndElementsMode) palette.accentContainer else palette.surfaceVariant)
+                        .border(
+                            1.dp,
+                            when {
+                                showEffectsAndElementsMode -> palette.accentPrimary
+                                fxElTimes.isNotEmpty() -> palette.accentSecondary.copy(alpha = 0.55f)
+                                else -> palette.border
+                            },
+                            RoundedCornerShape(8.dp)
+                        )
+                        .clickable {
+                            showEffectsAndElementsMode = true
+                            onSelectEffectsAndElements()
+                        }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .testTag("kf_prop_effects_and_elements")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (fxElTimes.isNotEmpty() || hasFxElAtPlayhead) {
+                            Icon(
+                                imageVector = Icons.Default.Diamond,
+                                contentDescription = null,
+                                tint = palette.accentSecondary,
+                                modifier = Modifier.size(12.dp)
+                            )
+                        }
+                        Text(
+                            text = "Effects and Elements",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (showEffectsAndElementsMode) palette.onAccentContainer else palette.textSecondary,
+                            fontWeight = if (showEffectsAndElementsMode) FontWeight.Bold else FontWeight.Normal,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            }
             items(props) { prop ->
-                val isSelected = when (prop) {
+                val isSelected = !showEffectsAndElementsMode && when (prop) {
                     AnimatableProperty.POSITION_X -> isMoveMode
                     AnimatableProperty.PIVOT_X -> isPivotMode
                     else -> prop == effectiveProperty
@@ -269,7 +322,10 @@ fun KeyframeGraphEditor(
                             if (isSelected) palette.accentPrimary else if (hasKeyframes) palette.accentSecondary.copy(alpha = 0.55f) else palette.border,
                             RoundedCornerShape(8.dp)
                         )
-                        .clickable { onSelectProperty(prop) }
+                        .clickable {
+                            showEffectsAndElementsMode = false
+                            onSelectProperty(prop)
+                        }
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                         .testTag(
                             when (prop) {
@@ -304,6 +360,248 @@ fun KeyframeGraphEditor(
         }
 
         Spacer(modifier = Modifier.height(8.dp))
+
+        if (showEffectsAndElementsMode) {
+            val fxElActiveIdx = fxElTimes.indexOfLast { it <= relTime + 40L }.coerceAtLeast(0)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "Effects and Elements",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.accentPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Surface(
+                        color = if (fxElTimes.isNotEmpty()) palette.accentContainer else palette.surfaceVariant,
+                        shape = RoundedCornerShape(4.dp)
+                    ) {
+                        Text(
+                            text = if (fxElTimes.isNotEmpty()) "KF ${fxElActiveIdx + 1}/${fxElTimes.size}" else "No KFs",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (fxElTimes.isNotEmpty()) palette.onAccentContainer else palette.textMuted,
+                            fontSize = 10.sp,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    IconButton(
+                        onClick = { onJumpToEffectsAndElementsKeyframe(false) },
+                        enabled = fxElTimes.isNotEmpty(),
+                        modifier = Modifier.testTag("fx_el_prev_keyframe_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ChevronLeft,
+                            contentDescription = "Previous Effects and Elements Keyframe",
+                            tint = if (fxElTimes.isNotEmpty()) palette.textPrimary else palette.textMuted.copy(alpha = 0.45f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    Surface(
+                        color = if (hasFxElAtPlayhead) palette.accentPrimary else palette.surfaceVariant,
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, if (hasFxElAtPlayhead) palette.accentPrimary else palette.border),
+                        modifier = Modifier
+                            .clickable { onToggleEffectsAndElementsKeyframe() }
+                            .testTag("kf_effects_and_elements_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Diamond,
+                                contentDescription = if (hasFxElAtPlayhead) "Remove Effects and Elements Keyframe" else "Add Effects and Elements Keyframe",
+                                tint = if (hasFxElAtPlayhead) palette.onAccentPrimary else palette.accentPrimary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = if (hasFxElAtPlayhead) "- KF" else "+ KF",
+                                color = if (hasFxElAtPlayhead) palette.onAccentPrimary else palette.textPrimary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = { onJumpToEffectsAndElementsKeyframe(true) },
+                        enabled = fxElTimes.isNotEmpty(),
+                        modifier = Modifier.testTag("fx_el_next_keyframe_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ChevronRight,
+                            contentDescription = "Next Effects and Elements Keyframe",
+                            tint = if (fxElTimes.isNotEmpty()) palette.textPrimary else palette.textMuted.copy(alpha = 0.45f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onClearEffectsAndElementsKeyframes,
+                        enabled = fxElTimes.isNotEmpty(),
+                        modifier = Modifier.testTag("fx_el_clear_keyframe_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.DeleteSweep,
+                            contentDescription = "Clear Effects and Elements Keyframes",
+                            tint = if (fxElTimes.isNotEmpty()) palette.danger.copy(alpha = 0.85f) else palette.textMuted.copy(alpha = 0.45f),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Scrubber Strip for Effects & Elements Keyframes
+            Surface(
+                color = palette.panelBg,
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, palette.border),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(34.dp)
+                    .testTag("fx_el_keyframe_mini_scrubber")
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(clip.id, clip.startTimeMs, clipDuration, fxElTimes) {
+                            detectTapGestures { offset ->
+                                val ratio = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                val tappedRelMs = (ratio * clipDuration).toLong()
+                                val hitTime = fxElTimes.minByOrNull { abs(it - tappedRelMs) }
+                                    ?.takeIf { abs(it - tappedRelMs) <= (clipDuration * 0.045f).toLong().coerceAtLeast(160L) }
+                                onSeekInClip(clip.startTimeMs + (hitTime ?: tappedRelMs))
+                            }
+                        }
+                        .pointerInput(clip.id, clip.startTimeMs, clipDuration) {
+                            detectDragGestures { change, _ ->
+                                change.consume()
+                                val ratio = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                onSeekInClip(clip.startTimeMs + (ratio * clipDuration).toLong())
+                            }
+                        }
+                ) {
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 12.dp)
+                    ) {
+                        val w = size.width
+                        val h = size.height
+                        val cy = h / 2f
+                        drawLine(palette.border, Offset(0f, cy), Offset(w, cy), strokeWidth = 3.dp.toPx())
+                        fxElTimes.forEach { tMs ->
+                            val ratio = (tMs.toFloat() / clipDuration.toFloat()).coerceIn(0f, 1f)
+                            val kx = ratio * w
+                            val isNear = abs(tMs - relTime) <= 160L
+                            val d = 6.5.dp.toPx()
+                            val diamond = Path().apply {
+                                moveTo(kx, cy - d); lineTo(kx + d, cy); lineTo(kx, cy + d); lineTo(kx - d, cy); close()
+                            }
+                            drawPath(diamond, color = if (isNear) palette.accentTertiary else palette.accentPrimary)
+                            drawPath(diamond, color = palette.textPrimary, style = Stroke(width = 1.dp.toPx()))
+                        }
+                        val playRatio = (relTime.toFloat() / clipDuration.toFloat()).coerceIn(0f, 1f)
+                        val px = playRatio * w
+                        drawLine(palette.accentTertiary, Offset(px, 2.dp.toPx()), Offset(px, h - 2.dp.toPx()), strokeWidth = 2.dp.toPx())
+                    }
+                    Text(
+                        text = String.format(Locale.US, "%.2fs", relTime / 1000f),
+                        color = palette.accentTertiary,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.align(Alignment.CenterEnd).padding(end = 6.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Live Breakdown of Effect & Element Options at currentTimeMs
+            val elSnap = clip.snapshotElementParamsAt(currentTimeMs)
+            Surface(
+                color = palette.surfaceVariant,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, palette.border),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "Keyframes set for active effects & element options interpolate smoothly between playhead timestamps.",
+                        color = palette.textSecondary,
+                        fontSize = 10.sp
+                    )
+                    if (clip.effects.isEmpty() && elSnap.isEmpty()) {
+                        Text(
+                            text = "No active effects or element options on this clip yet — tapping + Effects & Elements keyframes Opacity, or add an Effect / Edit an Element.",
+                            color = palette.textMuted,
+                            fontSize = 10.sp
+                        )
+                    }
+                    clip.effects.forEach { fx ->
+                        val ev = fx.evaluateAt(relTime)
+                        val kfCnt = fx.allKeyframeTimesMs().size
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "FX: ${fx.effectiveName}",
+                                color = palette.textPrimary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Int ${(ev.intensity * 100).toInt()}% • Spd ${String.format(Locale.US, "%.1fx", ev.speed)} • $kfCnt KFs",
+                                color = if (kfCnt > 0) palette.accentTertiary else palette.textMuted,
+                                fontSize = 10.sp
+                            )
+                        }
+                    }
+                    elSnap.forEach { (key, value) ->
+                        val cnt = clip.elementParamKeyframes[key]?.size ?: 0
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = key.replace('_', ' '),
+                                color = palette.textPrimary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = String.format(Locale.US, "%.2f • %d KFs", value, cnt),
+                                color = if (cnt > 0) palette.accentPrimary else palette.textMuted,
+                                fontSize = 10.sp
+                            )
+                        }
+                    }
+                }
+            }
+            return@Column
+        }
 
         // 2. Value Readout + Keyframe Navigation + Toggle/Delete KF + Clear Track + Reset Row
         Row(

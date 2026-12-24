@@ -1,7 +1,9 @@
 package com.kidgamer0022.VEXORA1.vfx.pro.ui.components
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -60,12 +62,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.kidgamer0022.VEXORA1.vfx.pro.R
+import com.kidgamer0022.VEXORA1.vfx.pro.engine.ExportNotificationHelper
 import com.kidgamer0022.VEXORA1.vfx.pro.engine.ExportedVideoResult
 import com.kidgamer0022.VEXORA1.vfx.pro.engine.VideoExporter
 import com.kidgamer0022.VEXORA1.vfx.pro.model.BatchExportJob
@@ -113,6 +118,60 @@ fun ExportRenderDialog(
     var exportError by remember { mutableStateOf<String?>(null) }
     var savedCopyNotice by remember { mutableStateOf<String?>(null) }
     var activeJob by remember { mutableStateOf<Job?>(null) }
+    var pendingNotificationAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var requestedNotifPermThisSession by remember { mutableStateOf(false) }
+
+    val launchSingleExport: () -> Unit = {
+        exportError = null
+        isRendering = true
+        renderProgress = 0f
+        currentFrameNum = 0
+        totalFrameCount = 0
+        activeJob = coroutineScope.launch {
+            try {
+                val result = VideoExporter.exportProjectToMp4(
+                    context = context,
+                    project = project,
+                    resolution = selectedRes,
+                    frameRate = selectedFps,
+                    bitrateMbpsOverride = selectedBitrateMbps,
+                    onProgress = { progress, frame, total ->
+                        renderProgress = progress
+                        currentFrameNum = frame
+                        totalFrameCount = total
+                    }
+                )
+                exportResult = result
+            } catch (_: CancellationException) {
+                exportError = "Export cancelled"
+            } catch (e: Exception) {
+                exportError = e.localizedMessage ?: "Video encoder failed on this device"
+            } finally {
+                isRendering = false
+            }
+        }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        val action = pendingNotificationAction
+        pendingNotificationAction = null
+        action?.invoke()
+    }
+
+    fun runWithOptionalNotificationPermission(action: () -> Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !ExportNotificationHelper.hasNotificationPermission(context) &&
+            !requestedNotifPermThisSession
+        ) {
+            requestedNotifPermThisSession = true
+            pendingNotificationAction = action
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            action()
+        }
+    }
 
     val saveAsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("video/mp4")
@@ -412,7 +471,7 @@ fun ExportRenderDialog(
 
                         Spacer(modifier = Modifier.height(12.dp))
                         Button(
-                            onClick = { onRunBatchExport(context) },
+                            onClick = { runWithOptionalNotificationPermission { onRunBatchExport(context) } },
                             enabled = batchQueue.isNotEmpty() && !isBatchExporting,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -734,36 +793,7 @@ fun ExportRenderDialog(
                         Spacer(modifier = Modifier.height(12.dp))
 
                         Button(
-                            onClick = {
-                                exportError = null
-                                isRendering = true
-                                renderProgress = 0f
-                                currentFrameNum = 0
-                                totalFrameCount = 0
-                                activeJob = coroutineScope.launch {
-                                    try {
-                                        val result = VideoExporter.exportProjectToMp4(
-                                            context = context,
-                                            project = project,
-                                            resolution = selectedRes,
-                                            frameRate = selectedFps,
-                                            bitrateMbpsOverride = selectedBitrateMbps,
-                                            onProgress = { progress, frame, total ->
-                                                renderProgress = progress
-                                                currentFrameNum = frame
-                                                totalFrameCount = total
-                                            }
-                                        )
-                                        exportResult = result
-                                    } catch (_: CancellationException) {
-                                        exportError = "Export cancelled"
-                                    } catch (e: Exception) {
-                                        exportError = e.localizedMessage ?: "Video encoder failed on this device"
-                                    } finally {
-                                        isRendering = false
-                                    }
-                                }
-                            },
+                            onClick = { runWithOptionalNotificationPermission(launchSingleExport) },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
@@ -846,7 +876,7 @@ fun ExportRenderDialog(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "MP4 Exported Successfully!",
+                            text = stringResource(R.string.export_notification_title),
                             style = MaterialTheme.typography.titleMedium,
                             color = palette.textPrimary,
                             fontWeight = FontWeight.Bold

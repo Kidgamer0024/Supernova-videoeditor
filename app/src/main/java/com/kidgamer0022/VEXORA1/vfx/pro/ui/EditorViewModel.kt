@@ -322,6 +322,9 @@ class EditorViewModel(
     private val _selectedClipId = MutableStateFlow<String?>(null)
     val selectedClipId: StateFlow<String?> = _selectedClipId.asStateFlow()
 
+    private val _selectedEffectId = MutableStateFlow<String?>(null)
+    val selectedEffectId: StateFlow<String?> = _selectedEffectId.asStateFlow()
+
     private val _selectedMaskId = MutableStateFlow<String?>(null)
     val selectedMaskId: StateFlow<String?> = _selectedMaskId.asStateFlow()
 
@@ -333,6 +336,10 @@ class EditorViewModel(
 
     private val _activeProperty = MutableStateFlow(AnimatableProperty.SCALE)
     val activeProperty: StateFlow<AnimatableProperty> = _activeProperty.asStateFlow()
+
+    private val _isEffectsAndElementsKeyframeSelected = MutableStateFlow(false)
+    val isEffectsAndElementsKeyframeSelected: StateFlow<Boolean> =
+        _isEffectsAndElementsKeyframeSelected.asStateFlow()
 
     private val _showScopes = MutableStateFlow(false)
     val showScopes: StateFlow<Boolean> = _showScopes.asStateFlow()
@@ -938,10 +945,180 @@ class EditorViewModel(
     }
 
     fun selectClip(clipId: String?) {
+        if (_selectedClipId.value != clipId) {
+            _selectedEffectId.value = null
+        }
         _selectedClipId.value = clipId
     }
 
+    fun selectEffect(clipId: String, effectId: String?) {
+        _selectedClipId.value = clipId
+        _selectedEffectId.value = effectId
+    }
+
+    fun toggleEffectKeyframe(clipId: String, effectId: String, globalTimeMs: Long = playbackEngine.currentTimeMs.value) {
+        toggleAllEffectKeyframes(clipId, effectId, globalTimeMs)
+    }
+
+    fun toggleEffectOptionKeyframe(
+        clipId: String,
+        effectId: String,
+        paramKey: String,
+        globalTimeMs: Long = playbackEngine.currentTimeMs.value
+    ) {
+        val clip = currentProject.value.findClip(clipId) ?: return
+        val fx = clip.effects.firstOrNull { it.id == effectId } ?: return
+        val localMs = (globalTimeMs - clip.startTimeMs).coerceIn(0L, clip.durationMs.coerceAtLeast(1L))
+        val updated = fx.withToggledOptionKeyframe(paramKey, localMs)
+        val hadKf = fx.hasParamKeyframeAt(paramKey, localMs)
+        repository.updateClip(clipId, if (hadKf) "Remove Option Keyframe" else "Add Option Keyframe") { c ->
+            c.copy(effects = c.effects.map { if (it.id == effectId) updated else it })
+        }
+        _selectedClipId.value = clipId
+        _selectedEffectId.value = effectId
+        _undoToastMessage.value = if (hadKf) "Removed keyframe ($paramKey)" else "Added keyframe ($paramKey)"
+        syncCurrentProjectToCloud()
+    }
+
+    fun toggleAllEffectKeyframes(
+        clipId: String,
+        effectId: String,
+        globalTimeMs: Long = playbackEngine.currentTimeMs.value
+    ) {
+        val clip = currentProject.value.findClip(clipId) ?: return
+        val fx = clip.effects.firstOrNull { it.id == effectId } ?: return
+        val localMs = (globalTimeMs - clip.startTimeMs).coerceIn(0L, clip.durationMs.coerceAtLeast(1L))
+        val hadKf = fx.hasKeyframeAt(localMs)
+        val updated = fx.withToggledAllOptionKeyframes(localMs)
+        val label = if (hadKf) "Remove Effect Keyframe" else "Add Effect Keyframe"
+        repository.updateClip(clipId, label) { c ->
+            c.copy(effects = c.effects.map { if (it.id == effectId) updated else it })
+        }
+        _selectedClipId.value = clipId
+        _selectedEffectId.value = effectId
+        _undoToastMessage.value = if (hadKf) "Removed keyframe on '${fx.effectiveName}'" else "Keyframed all options on '${fx.effectiveName}'"
+        syncCurrentProjectToCloud()
+    }
+
+    fun toggleElementParamKeyframe(
+        clipId: String,
+        paramKey: String,
+        currentValue: Float,
+        globalTimeMs: Long = playbackEngine.currentTimeMs.value
+    ) {
+        val clip = currentProject.value.findClip(clipId) ?: return
+        val localMs = (globalTimeMs - clip.startTimeMs).coerceIn(0L, clip.durationMs.coerceAtLeast(1L))
+        val hadKf = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.hasKeyframeAt(
+            clip.elementParamKeyframes, paramKey, localMs
+        )
+        val nextMap = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.toggleKeyframe(
+            clip.elementParamKeyframes, paramKey, currentValue, localMs
+        )
+        repository.updateClip(clipId, if (hadKf) "Remove Element Keyframe" else "Add Element Keyframe") { c ->
+            c.copy(elementParamKeyframes = nextMap)
+        }
+        _undoToastMessage.value = if (hadKf) "Removed element keyframe" else "Added element keyframe"
+        syncCurrentProjectToCloud()
+    }
+
+    fun toggleEffectsAndElementsKeyframe(
+        clipId: String,
+        globalTimeMs: Long = playbackEngine.currentTimeMs.value
+    ) {
+        val clip = currentProject.value.findClip(clipId) ?: return
+        val localMs = (globalTimeMs - clip.startTimeMs).coerceIn(0L, clip.durationMs.coerceAtLeast(1L))
+        val elementSnap = clip.snapshotElementParamsAt(globalTimeMs)
+        val hasFxOrEl = clip.effects.any { it.hasKeyframeAt(localMs) } ||
+            com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.hasAnyKeyframeAt(
+                clip.elementParamKeyframes, localMs
+            )
+
+        if (clip.effects.isEmpty() && elementSnap.isEmpty()) {
+            val hadOpacityKf = clip.hasKeyframeAt(AnimatableProperty.OPACITY, globalTimeMs)
+            val evalOp = com.kidgamer0022.VEXORA1.vfx.pro.engine.KeyframeEvaluator.evaluateProperty(
+                clip, AnimatableProperty.OPACITY, globalTimeMs
+            )
+            repository.toggleKeyframe(
+                clipId = clipId,
+                property = AnimatableProperty.OPACITY,
+                playheadTimeMs = globalTimeMs,
+                currentValue = evalOp
+            )
+            _undoToastMessage.value = if (hadOpacityKf) {
+                "Removed Effects & Elements keyframe"
+            } else {
+                "Added Effects & Elements keyframe"
+            }
+            syncCurrentProjectToCloud()
+            return
+        }
+
+        val tol = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.DEFAULT_TOLERANCE_MS
+        if (hasFxOrEl) {
+            val nextEffects = clip.effects.map { fx ->
+                val cleanedParamMap = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.removeKeyframesAt(
+                    fx.paramKeyframes, localMs, tol
+                )
+                val cleanedLegacy = fx.keyframes.filterNot { kotlin.math.abs(it.timeMs - localMs) <= tol }
+                fx.copy(paramKeyframes = cleanedParamMap, keyframes = cleanedLegacy)
+            }
+            val nextElementMap = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.removeKeyframesAt(
+                clip.elementParamKeyframes, localMs, tol
+            )
+            repository.updateClip(clipId, "Remove Effects & Elements Keyframe") { c ->
+                c.copy(effects = nextEffects, elementParamKeyframes = nextElementMap)
+            }
+            _undoToastMessage.value = "Removed Effects & Elements keyframe"
+        } else {
+            val nextEffects = clip.effects.map { fx ->
+                if (fx.hasKeyframeAt(localMs)) fx else fx.withToggledAllOptionKeyframes(localMs)
+            }
+            var nextElementMap = clip.elementParamKeyframes
+            elementSnap.forEach { (k, v) ->
+                nextElementMap = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.setKeyframeValue(
+                    nextElementMap, k, v, localMs
+                )
+            }
+            repository.updateClip(clipId, "Add Effects & Elements Keyframe") { c ->
+                c.copy(effects = nextEffects, elementParamKeyframes = nextElementMap)
+            }
+            _undoToastMessage.value = "Added Effects & Elements keyframe"
+        }
+        _isEffectsAndElementsKeyframeSelected.value = true
+        syncCurrentProjectToCloud()
+    }
+
+    fun clearEffectsAndElementsKeyframes(clipId: String) {
+        val clip = currentProject.value.findClip(clipId) ?: return
+        val nextEffects = clip.effects.map { fx ->
+            fx.copy(paramKeyframes = emptyMap(), keyframes = emptyList())
+        }
+        repository.updateClip(clipId, "Clear Effects & Elements Keyframes") { c ->
+            c.copy(effects = nextEffects, elementParamKeyframes = emptyMap())
+        }
+        _undoToastMessage.value = "Cleared Effects & Elements keyframes"
+        syncCurrentProjectToCloud()
+    }
+
+    fun jumpToEffectsAndElementsKeyframe(clipId: String, next: Boolean) {
+        val clip = currentProject.value.findClip(clipId) ?: return
+        val times = clip.allEffectsAndElementsKeyframeTimesMs()
+        if (times.isEmpty()) return
+        val localMs = (playbackEngine.currentTimeMs.value - clip.startTimeMs).coerceIn(0L, clip.durationMs.coerceAtLeast(1L))
+        val targetRelMs = if (next) {
+            times.firstOrNull { it > localMs + 60L } ?: times.last()
+        } else {
+            times.lastOrNull { it < localMs - 60L } ?: times.first()
+        }
+        seek(clip.startTimeMs + targetRelMs)
+    }
+
+    fun selectEffectsAndElementsKeyframe() {
+        _isEffectsAndElementsKeyframeSelected.value = true
+    }
+
     fun setActiveProperty(prop: AnimatableProperty) {
+        _isEffectsAndElementsKeyframeSelected.value = false
         _activeProperty.value = prop
     }
 
@@ -1160,6 +1337,7 @@ class EditorViewModel(
     fun toggleKeyframeForProperty(prop: AnimatableProperty) {
         val clipId = resolveTargetClipId() ?: return
         _selectedClipId.value = clipId
+        _isEffectsAndElementsKeyframeSelected.value = false
         _activeProperty.value = prop
         val clip = currentProject.value.findClip(clipId) ?: return
         val curTime = playbackEngine.currentTimeMs.value
@@ -1222,6 +1400,7 @@ class EditorViewModel(
     fun toggleMoveKeyframe() {
         val clipId = resolveTargetClipId() ?: return
         _selectedClipId.value = clipId
+        _isEffectsAndElementsKeyframeSelected.value = false
         _activeProperty.value = AnimatableProperty.POSITION_X
         val clip = currentProject.value.findClip(clipId) ?: return
         val curTime = playbackEngine.currentTimeMs.value
@@ -1371,6 +1550,7 @@ class EditorViewModel(
     fun toggleTransformPadKeyframe(mode: com.kidgamer0022.VEXORA1.vfx.pro.ui.components.TransformPadMode) {
         val clipId = resolveTargetClipId() ?: return
         _selectedClipId.value = clipId
+        _isEffectsAndElementsKeyframeSelected.value = false
         val clip = currentProject.value.findClip(clipId) ?: return
         val curTime = playbackEngine.currentTimeMs.value
         val eval = KeyframeEvaluator.evaluateClipTransform(clip, curTime)
@@ -1438,6 +1618,7 @@ class EditorViewModel(
 
     fun togglePivotKeyframe() {
         val clipId = resolveTargetClipId() ?: return
+        _isEffectsAndElementsKeyframeSelected.value = false
         val clip = currentProject.value.findClip(clipId) ?: return
         val curTime = playbackEngine.currentTimeMs.value
         val curX = KeyframeEvaluator.evaluateProperty(clip, AnimatableProperty.PIVOT_X, curTime)
@@ -1474,11 +1655,117 @@ class EditorViewModel(
     }
 
     fun updateShapeConfig(clipId: String, config: com.kidgamer0022.VEXORA1.vfx.pro.model.ShapeConfig) {
+        val currentMs = playbackEngine.currentTimeMs.value
+        val clip = currentProject.value.findClip(clipId)
+        if (clip != null) {
+            val prevEval = clip.evaluateShapeAt(currentMs) ?: clip.shapeConfig
+            val localMs = (currentMs - clip.startTimeMs).coerceIn(0L, clip.durationMs.coerceAtLeast(1L))
+            var nextMap = clip.elementParamKeyframes
+            if (prevEval != null) {
+                if (kotlin.math.abs(prevEval.strokeWidth - config.strokeWidth) > 0.01f) {
+                    nextMap = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.recordIfKeyframed(nextMap, "shape_strokeWidth", config.strokeWidth, localMs)
+                }
+                if (kotlin.math.abs(prevEval.cornerRadius - config.cornerRadius) > 0.01f) {
+                    nextMap = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.recordIfKeyframed(nextMap, "shape_cornerRadius", config.cornerRadius, localMs)
+                }
+            }
+            if (nextMap !== clip.elementParamKeyframes) {
+                repository.updateClip(clipId, "Edit Shape", coalesceIntervalMs = 200L) { c ->
+                    c.copy(shapeConfig = config, elementParamKeyframes = nextMap)
+                }
+                syncCurrentProjectToCloud()
+                return
+            }
+        }
         repository.updateShapeConfig(clipId, config)
         syncCurrentProjectToCloud()
     }
 
+    fun updateGradientConfig(clipId: String, config: com.kidgamer0022.VEXORA1.vfx.pro.model.GradientConfig) {
+        val currentMs = playbackEngine.currentTimeMs.value
+        val clip = currentProject.value.findClip(clipId) ?: return
+        val prevEval = clip.evaluateGradientAt(currentMs) ?: clip.gradientConfig
+        val localMs = (currentMs - clip.startTimeMs).coerceIn(0L, clip.durationMs.coerceAtLeast(1L))
+        var nextMap = clip.elementParamKeyframes
+        if (prevEval != null) {
+            if (kotlin.math.abs(prevEval.angleDeg - config.angleDeg) > 0.05f) {
+                nextMap = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.recordIfKeyframed(
+                    nextMap, com.kidgamer0022.VEXORA1.vfx.pro.model.GradientConfig.KEY_ANGLE, config.angleDeg, localMs
+                )
+            }
+            if (kotlin.math.abs(prevEval.midpoint - config.midpoint) > 0.002f) {
+                nextMap = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.recordIfKeyframed(
+                    nextMap, com.kidgamer0022.VEXORA1.vfx.pro.model.GradientConfig.KEY_MIDPOINT, config.midpoint, localMs
+                )
+            }
+            if (kotlin.math.abs(prevEval.opacity - config.opacity) > 0.002f) {
+                nextMap = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.recordIfKeyframed(
+                    nextMap, com.kidgamer0022.VEXORA1.vfx.pro.model.GradientConfig.KEY_OPACITY, config.opacity, localMs
+                )
+            }
+            if (kotlin.math.abs(prevEval.animateSpeed - config.animateSpeed) > 0.005f) {
+                nextMap = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.recordIfKeyframed(
+                    nextMap, com.kidgamer0022.VEXORA1.vfx.pro.model.GradientConfig.KEY_ANIMATE_SPEED, config.animateSpeed, localMs
+                )
+            }
+        }
+        repository.updateClip(clipId, "Edit Gradient", coalesceIntervalMs = 180L) { c ->
+            c.copy(
+                colorHex = config.startColorHex,
+                gradientConfig = config,
+                elementParamKeyframes = nextMap
+            )
+        }
+        syncCurrentProjectToCloud()
+    }
+
+    fun updateAnimatedBgClip(updatedClip: com.kidgamer0022.VEXORA1.vfx.pro.model.ClipItem) {
+        repository.updateClip(updatedClip.id, "Edit Animated Background") {
+            updatedClip
+        }
+        playbackEngine.setDuration(currentProject.value.durationMs)
+        _undoToastMessage.value = "Updated '${updatedClip.title}'"
+        syncCurrentProjectToCloud()
+    }
+
     fun updateLightConfig(clipId: String, config: com.kidgamer0022.VEXORA1.vfx.pro.model.LightConfig) {
+        val currentMs = playbackEngine.currentTimeMs.value
+        val clip = currentProject.value.findClip(clipId)
+        if (clip != null) {
+            val prevEval = clip.evaluateLightAt(currentMs) ?: clip.lightConfig
+            val localMs = (currentMs - clip.startTimeMs).coerceIn(0L, clip.durationMs.coerceAtLeast(1L))
+            var nextMap = clip.elementParamKeyframes
+            if (prevEval != null) {
+                if (kotlin.math.abs(prevEval.intensity - config.intensity) > 0.005f) {
+                    nextMap = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.recordIfKeyframed(nextMap, "light_intensity", config.intensity, localMs)
+                }
+                if (kotlin.math.abs(prevEval.rays - config.rays) > 0.005f) {
+                    nextMap = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.recordIfKeyframed(nextMap, "light_rays", config.rays, localMs)
+                }
+                if (kotlin.math.abs(prevEval.glowAmount - config.glowAmount) > 0.005f) {
+                    nextMap = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.recordIfKeyframed(nextMap, "light_glow", config.glowAmount, localMs)
+                }
+                if (kotlin.math.abs(prevEval.radius - config.radius) > 0.5f) {
+                    nextMap = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.recordIfKeyframed(nextMap, "light_radius", config.radius, localMs)
+                }
+                if (kotlin.math.abs(prevEval.falloff - config.falloff) > 0.005f) {
+                    nextMap = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.recordIfKeyframed(nextMap, "light_falloff", config.falloff, localMs)
+                }
+                if (kotlin.math.abs(prevEval.angleDegrees - config.angleDegrees) > 0.1f) {
+                    nextMap = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.recordIfKeyframed(nextMap, "light_angle", config.angleDegrees, localMs)
+                }
+                if (kotlin.math.abs(prevEval.coneSpreadDegrees - config.coneSpreadDegrees) > 0.1f) {
+                    nextMap = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.recordIfKeyframed(nextMap, "light_spread", config.coneSpreadDegrees, localMs)
+                }
+            }
+            if (nextMap !== clip.elementParamKeyframes) {
+                repository.updateClip(clipId, "Edit Light", coalesceIntervalMs = 180L) { c ->
+                    c.copy(lightConfig = config, colorHex = config.colorHex, elementParamKeyframes = nextMap)
+                }
+                syncCurrentProjectToCloud()
+                return
+            }
+        }
         repository.updateLightConfig(clipId, config)
         syncCurrentProjectToCloud()
     }
@@ -1758,13 +2045,22 @@ class EditorViewModel(
 
     fun updateEffect(effect: VideoEffect) {
         val clipId = _selectedClipId.value ?: resolveTargetClipId() ?: return
-        repository.updateClip(clipId, "Adjust Effect", coalesceIntervalMs = 200L) { clip ->
-            clip.copy(effects = clip.effects.map { if (it.id == effect.id) effect else it })
+        val clip = currentProject.value.findClip(clipId) ?: return
+        val localMs = (playbackEngine.currentTimeMs.value - clip.startTimeMs).coerceIn(0L, clip.durationMs.coerceAtLeast(1L))
+        val prev = clip.effects.firstOrNull { it.id == effect.id }
+        val finalEffect = if (prev != null) {
+            effect.withAutoRecordedOptionChanges(prev.evaluateAt(localMs), localMs)
+        } else {
+            effect
+        }
+        repository.updateClip(clipId, "Adjust Effect", coalesceIntervalMs = 200L) { c ->
+            c.copy(effects = c.effects.map { if (it.id == finalEffect.id) finalEffect else it })
         }
     }
 
     fun deleteEffect(effectId: String) {
         val clipId = _selectedClipId.value ?: resolveTargetClipId() ?: return
+        if (_selectedEffectId.value == effectId) _selectedEffectId.value = null
         repository.updateClip(clipId, "Remove Effect") { clip ->
             clip.copy(effects = clip.effects.filter { it.id != effectId })
         }
@@ -1774,7 +2070,7 @@ class EditorViewModel(
         effectId: String,
         startOffsetMs: Long,
         durationMs: Long?,
-        extendClipToFit: Boolean = true
+        extendClipToFit: Boolean = false
     ) {
         val clipId = _selectedClipId.value ?: resolveTargetClipId() ?: return
         moveEffectWindow(clipId, effectId, startOffsetMs, durationMs, extendClipToFit)
@@ -1785,7 +2081,7 @@ class EditorViewModel(
         effectId: String,
         startOffsetMs: Long,
         durationMs: Long?,
-        extendClipToFit: Boolean = true
+        extendClipToFit: Boolean = false
     ) {
         repository.moveEffectWindow(clipId, effectId, startOffsetMs, durationMs, extendClipToFit)
         playbackEngine.setDuration(currentProject.value.durationMs)
@@ -2735,11 +3031,76 @@ class EditorViewModel(
     }
 
     fun updateNullConfig(clipId: String, nullConfig: com.kidgamer0022.VEXORA1.vfx.pro.model.NullConfig) {
+        val currentMs = playbackEngine.currentTimeMs.value
+        val clip = currentProject.value.findClip(clipId)
+        if (clip != null) {
+            val prevEval = clip.evaluateNullAt(currentMs) ?: clip.nullConfig
+            val localMs = (currentMs - clip.startTimeMs).coerceIn(0L, clip.durationMs.coerceAtLeast(1L))
+            var nextMap = clip.elementParamKeyframes
+            if (prevEval != null) {
+                if (kotlin.math.abs(prevEval.influence - nullConfig.influence) > 0.005f) {
+                    nextMap = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.recordIfKeyframed(nextMap, "null_influence", nullConfig.influence, localMs)
+                }
+                if (kotlin.math.abs(prevEval.anchorOffsetX - nullConfig.anchorOffsetX) > 0.1f) {
+                    nextMap = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.recordIfKeyframed(nextMap, "null_anchorX", nullConfig.anchorOffsetX, localMs)
+                }
+                if (kotlin.math.abs(prevEval.anchorOffsetY - nullConfig.anchorOffsetY) > 0.1f) {
+                    nextMap = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.recordIfKeyframed(nextMap, "null_anchorY", nullConfig.anchorOffsetY, localMs)
+                }
+            }
+            if (nextMap !== clip.elementParamKeyframes) {
+                repository.updateClip(clipId, "Edit Null Object", coalesceIntervalMs = 180L) { c ->
+                    c.copy(nullConfig = nullConfig, elementParamKeyframes = nextMap)
+                }
+                syncCurrentProjectToCloud()
+                return
+            }
+        }
         repository.updateNullConfig(clipId, nullConfig)
         syncCurrentProjectToCloud()
     }
 
     fun updateCameraConfig(clipId: String, cameraConfig: com.kidgamer0022.VEXORA1.vfx.pro.model.CameraConfig) {
+        val currentMs = playbackEngine.currentTimeMs.value
+        val clip = currentProject.value.findClip(clipId)
+        if (clip != null) {
+            val prevEval = clip.evaluateCameraAt(currentMs) ?: clip.cameraConfig
+            val localMs = (currentMs - clip.startTimeMs).coerceIn(0L, clip.durationMs.coerceAtLeast(1L))
+            var nextMap = clip.elementParamKeyframes
+            if (prevEval != null) {
+                if (kotlin.math.abs(prevEval.zoom - cameraConfig.zoom) > 0.005f) {
+                    nextMap = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.recordIfKeyframed(nextMap, "cam_zoom", cameraConfig.zoom, localMs)
+                }
+                if (kotlin.math.abs(prevEval.panX - cameraConfig.panX) > 0.1f) {
+                    nextMap = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.recordIfKeyframed(nextMap, "cam_panX", cameraConfig.panX, localMs)
+                }
+                if (kotlin.math.abs(prevEval.panY - cameraConfig.panY) > 0.1f) {
+                    nextMap = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.recordIfKeyframed(nextMap, "cam_panY", cameraConfig.panY, localMs)
+                }
+                if (kotlin.math.abs(prevEval.rollDegrees - cameraConfig.rollDegrees) > 0.05f) {
+                    nextMap = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.recordIfKeyframed(nextMap, "cam_roll", cameraConfig.rollDegrees, localMs)
+                }
+                if (kotlin.math.abs(prevEval.fovDegrees - cameraConfig.fovDegrees) > 0.1f) {
+                    nextMap = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.recordIfKeyframed(nextMap, "cam_fov", cameraConfig.fovDegrees, localMs)
+                }
+                if (kotlin.math.abs(prevEval.depthBlur - cameraConfig.depthBlur) > 0.005f) {
+                    nextMap = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.recordIfKeyframed(nextMap, "cam_depthBlur", cameraConfig.depthBlur, localMs)
+                }
+                if (kotlin.math.abs(prevEval.handheldShake - cameraConfig.handheldShake) > 0.005f) {
+                    nextMap = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.recordIfKeyframed(nextMap, "cam_shake", cameraConfig.handheldShake, localMs)
+                }
+                if (kotlin.math.abs(prevEval.vignette - cameraConfig.vignette) > 0.005f) {
+                    nextMap = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.recordIfKeyframed(nextMap, "cam_vignette", cameraConfig.vignette, localMs)
+                }
+            }
+            if (nextMap !== clip.elementParamKeyframes) {
+                repository.updateClip(clipId, "Edit Camera Rig", coalesceIntervalMs = 180L) { c ->
+                    c.copy(cameraConfig = cameraConfig, elementParamKeyframes = nextMap)
+                }
+                syncCurrentProjectToCloud()
+                return
+            }
+        }
         repository.updateCameraConfig(clipId, cameraConfig)
         syncCurrentProjectToCloud()
     }
@@ -2974,8 +3335,19 @@ class EditorViewModel(
     }
 
     fun updateClipEffectsById(clipId: String, effects: List<VideoEffect>) {
+        val currentMs = playbackEngine.currentTimeMs.value
         repository.updateClip(clipId, "Edit Adjustment Effects", coalesceIntervalMs = 200L) { clip ->
-            clip.copy(effects = effects)
+            val localMs = (currentMs - clip.startTimeMs).coerceIn(0L, clip.durationMs.coerceAtLeast(1L))
+            val prevById = clip.effects.associateBy { it.id }
+            val processed = effects.map { nextFx ->
+                val prevFx = prevById[nextFx.id]
+                if (prevFx != null && prevFx.hasAnyKeyframes()) {
+                    nextFx.withAutoRecordedOptionChanges(prevFx.evaluateAt(localMs), localMs)
+                } else {
+                    nextFx
+                }
+            }
+            clip.copy(effects = processed)
         }
         syncCurrentProjectToCloud()
     }
@@ -3158,7 +3530,7 @@ class EditorViewModel(
                         }
                     }
                 }
-                _undoToastMessage.value = "Render queue finished"
+                _undoToastMessage.value = "Your project is fully exported"
             } finally {
                 _isBatchExporting.value = false
                 batchQueueJob = null
@@ -3783,7 +4155,14 @@ class EditorViewModel(
                         )
                     )
                     onAddLayerClipConfirmed(clip)
-                    _undoToastMessage.value = "Added '${clip.title}'"
+                    viewModelScope.launch {
+                        runCatching {
+                            com.kidgamer0022.VEXORA1.vfx.pro.data.DeviceMediaScanner.loadDeviceAndStudioMedia(
+                                context.applicationContext
+                            )
+                        }
+                    }
+                    _undoToastMessage.value = "Saved & added '${clip.title}'"
                     onComplete()
                 }.onFailure { err ->
                     val msg = err.message ?: "Failed to download Giphy GIF"

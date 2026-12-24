@@ -916,8 +916,11 @@ fun VideoMonitorCanvas(
                                         if (adjLayer.clip.type != ClipType.ADJUSTMENT) continue
                                         val adjStrength = adjLayer.effectiveAlpha.coerceIn(0f, 1f)
                                         if (adjStrength <= 0.004f) continue
+                                        val adjLocalMs = (drawTimeMs - adjLayer.clip.startTimeMs)
+                                            .coerceIn(0L, adjLayer.clip.durationMs.coerceAtLeast(1L))
                                         adjLayer.clip.effects.filter { it.isEnabled }.forEach { fx ->
-                                            add(fx.copy(intensity = fx.intensity * adjStrength))
+                                            val evalAdj = fx.evaluateAt(adjLocalMs)
+                                            add(evalAdj.copy(intensity = evalAdj.intensity * adjStrength))
                                         }
                                     }
                                 }
@@ -1123,7 +1126,7 @@ fun VideoMonitorCanvas(
                                                                     clip.effects.filter { it.isActiveAt(clipLocalMs) }.forEach { fx ->
                                                                         EffectRenderer.run {
                                                                             drawEffectOverlay(
-                                                                                effect = fx,
+                                                                                effect = fx.evaluateAt(clipLocalMs),
                                                                                 canvasW = bw,
                                                                                 canvasH = bh,
                                                                                 currentTimeMs = drawTimeMs
@@ -1155,7 +1158,7 @@ fun VideoMonitorCanvas(
                                                                     clip.effects.filter { it.isActiveAt(clipLocalMs) }.forEach { fx ->
                                                                         EffectRenderer.run {
                                                                             drawEffectOverlay(
-                                                                                effect = fx,
+                                                                                effect = fx.evaluateAt(clipLocalMs),
                                                                                 canvasW = bw,
                                                                                 canvasH = bh,
                                                                                 currentTimeMs = drawTimeMs
@@ -1278,7 +1281,7 @@ fun VideoMonitorCanvas(
                                                             clip.effects.filter { it.isActiveAt(clipLocalMs) }.forEach { fx ->
                                                                 EffectRenderer.run {
                                                                     drawEffectOverlay(
-                                                                        effect = fx,
+                                                                        effect = fx.evaluateAt(clipLocalMs),
                                                                         canvasW = bw,
                                                                         canvasH = bh,
                                                                         currentTimeMs = drawTimeMs
@@ -1313,7 +1316,7 @@ fun VideoMonitorCanvas(
                                                             clip.effects.filter { it.isActiveAt(clipLocalMs) }.forEach { fx ->
                                                                 EffectRenderer.run {
                                                                     drawEffectOverlay(
-                                                                        effect = fx,
+                                                                        effect = fx.evaluateAt(clipLocalMs),
                                                                         canvasW = bw,
                                                                         canvasH = bh,
                                                                         currentTimeMs = drawTimeMs
@@ -1830,6 +1833,7 @@ private fun DrawScope.computeClipBounds(
                 Size(canvasW, canvasH)
             }
         }
+        ClipType.GRADIENT -> Size(canvasW, canvasH)
         ClipType.SHAPE -> {
             val s = 160.dp.toPx()
             Size(s, s)
@@ -2635,8 +2639,49 @@ private fun DrawScope.drawClipLayerContent(
                 alpha = transform.opacity
             )
         }
+        ClipType.GRADIENT -> {
+            val grad = clip.evaluateGradientAt(currentTimeMs) ?: com.kidgamer0022.VEXORA1.vfx.pro.model.GradientConfig()
+            val startC = Color(grad.startColorHex)
+            val midC = Color(grad.midColorHex)
+            val endC = Color(grad.endColorHex)
+            val midPos = grad.midpoint.coerceIn(0.08f, 0.92f)
+            val animAngle = grad.angleDeg + if (grad.animateSpeed > 0.01f) ((currentTimeMs - clip.startTimeMs).coerceAtLeast(0L) / 1000f) * grad.animateSpeed * 42f else 0f
+            val rad = animAngle * (kotlin.math.PI.toFloat() / 180f)
+            val halfDiag = kotlin.math.hypot(canvasW / 2f, canvasH / 2f)
+            val stops = if (grad.useMidColor) {
+                arrayOf(0f to startC, midPos to midC, 1f to endC)
+            } else {
+                arrayOf(0f to startC, 1f to endC)
+            }
+            val brush = when (grad.kind) {
+                com.kidgamer0022.VEXORA1.vfx.pro.model.GradientKind.LINEAR -> Brush.linearGradient(
+                    colorStops = stops,
+                    start = Offset(-kotlin.math.cos(rad) * halfDiag, -kotlin.math.sin(rad) * halfDiag),
+                    end = Offset(kotlin.math.cos(rad) * halfDiag, kotlin.math.sin(rad) * halfDiag)
+                )
+                com.kidgamer0022.VEXORA1.vfx.pro.model.GradientKind.RADIAL -> Brush.radialGradient(
+                    colorStops = stops,
+                    center = Offset(
+                        if (grad.animateSpeed > 0.01f) kotlin.math.cos(rad) * canvasW * 0.12f else 0f,
+                        if (grad.animateSpeed > 0.01f) kotlin.math.sin(rad) * canvasH * 0.12f else 0f
+                    ),
+                    radius = kotlin.math.max(canvasW, canvasH) * (0.45f + midPos * 0.55f)
+                )
+                com.kidgamer0022.VEXORA1.vfx.pro.model.GradientKind.SWEEP -> Brush.sweepGradient(
+                    colorStops = stops,
+                    center = Offset.Zero
+                )
+            }
+            drawRect(
+                brush = brush,
+                topLeft = Offset(-canvasW / 2f, -canvasH / 2f),
+                size = Size(canvasW, canvasH),
+                alpha = (transform.opacity * grad.opacity.coerceIn(0f, 1f)).coerceIn(0f, 1f),
+                colorFilter = clipColorFilter
+            )
+        }
         ClipType.SHAPE -> {
-            val shape = clip.shapeConfig
+            val shape = clip.evaluateShapeAt(currentTimeMs)
             if (shape != null) {
                 val shapeSize = 140.dp.toPx()
                 drawVectorShapeGeometry(
@@ -2646,7 +2691,8 @@ private fun DrawScope.drawClipLayerContent(
                     strokeColor = Color(shape.strokeColor),
                     strokeWidth = shape.strokeWidth,
                     cornerRadius = shape.cornerRadius,
-                    alpha = transform.opacity
+                    alpha = transform.opacity,
+                    colorFilter = clipColorFilter
                 )
             }
         }
@@ -2679,7 +2725,7 @@ private fun DrawScope.drawClipLayerContent(
             }
         }
         ClipType.TEXT -> {
-            val textConfig = clip.textConfig
+            val textConfig = clip.evaluateTextAt(currentTimeMs)
             if (textConfig != null) {
                 val relTime = (currentTimeMs - clip.startTimeMs).coerceIn(0L, clip.durationMs)
                 val anim = TextStyleRegistry.evaluateAnimatedText(textConfig, relTime, clip.durationMs)
@@ -2767,7 +2813,7 @@ private fun DrawScope.drawClipLayerContent(
             }
         }
         ClipType.LIGHT -> {
-            val lc = clip.lightConfig ?: LightConfig()
+            val lc = clip.evaluateLightAt(currentTimeMs) ?: LightConfig()
             val localMs = (currentTimeMs - clip.startTimeMs).coerceAtLeast(0L)
             LightRenderer.run {
                 drawLightCompose(
@@ -2809,7 +2855,7 @@ private fun DrawScope.drawClipLayerContent(
             }
         }
         ClipType.NULL_OBJECT -> {
-            val nc = clip.nullConfig ?: NullConfig()
+            val nc = clip.evaluateNullAt(currentTimeMs) ?: NullConfig()
             if (nc.showGuide) {
                 val col = Color(nc.markerColorHex).copy(alpha = 0.85f * transform.opacity)
                 val r = 20.dp.toPx()

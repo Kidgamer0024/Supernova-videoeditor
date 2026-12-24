@@ -168,7 +168,7 @@ fun ColorWheelsEditor(
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "Hue: ${currentWheelValue.hue.toInt()}°  Sat: ${(currentWheelValue.saturation * 100).toInt()}%  Luma: ${(currentWheelValue.luminance * 100).toInt()}%",
+                    text = "Hue: ${currentWheelValue.hue.toInt()}°  Sat: ${(currentWheelValue.saturation * 100).toInt()}%  Luminance: ${(currentWheelValue.luminance * 100).toInt()}%",
                     style = MaterialTheme.typography.labelSmall,
                     color = palette.accentPrimary,
                     fontSize = 11.sp
@@ -311,7 +311,7 @@ fun ColorWheelsEditor(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "Luma",
+                text = "Luminance",
                 style = MaterialTheme.typography.labelSmall,
                 color = palette.textSecondary,
                 fontSize = 11.sp

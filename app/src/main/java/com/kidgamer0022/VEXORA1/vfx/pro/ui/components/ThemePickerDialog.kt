@@ -64,6 +64,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kidgamer0022.VEXORA1.vfx.pro.ui.theme.AppThemePreset
 import com.kidgamer0022.VEXORA1.vfx.pro.ui.theme.CustomThemeDefinition
+import com.kidgamer0022.VEXORA1.vfx.pro.ui.theme.CustomUiStyleDefinition
 import com.kidgamer0022.VEXORA1.vfx.pro.ui.theme.StudioUiStyle
 import com.kidgamer0022.VEXORA1.vfx.pro.ui.theme.ThemeManager
 import com.kidgamer0022.VEXORA1.vfx.pro.ui.theme.studioPalette
@@ -83,6 +84,8 @@ fun ThemePickerDialog(
     val context = LocalContext.current
     val customThemes by ThemeManager.customThemes.collectAsStateWithLifecycle()
     val activeCustomId by ThemeManager.activeCustomThemeId.collectAsStateWithLifecycle()
+    val customUiStyles by ThemeManager.customUiStyles.collectAsStateWithLifecycle()
+    val activeCustomUiStyleId by ThemeManager.activeCustomUiStyleId.collectAsStateWithLifecycle()
     val activeThemeName by ThemeManager.activeThemeName.collectAsStateWithLifecycle()
 
     val wallpaperPicker = rememberLauncherForActivityResult(
@@ -95,6 +98,8 @@ fun ThemePickerDialog(
 
     var showCustomBuilder by remember { mutableStateOf(false) }
     var editingCustomTheme by remember { mutableStateOf<CustomThemeDefinition?>(null) }
+    var showCustomUiStyleBuilder by remember { mutableStateOf(false) }
+    var editingCustomUiStyle by remember { mutableStateOf<CustomUiStyleDefinition?>(null) }
 
     if (showCustomBuilder) {
         CustomThemeBuilderDialog(
@@ -112,6 +117,22 @@ fun ThemePickerDialog(
         return
     }
 
+    if (showCustomUiStyleBuilder) {
+        CustomUiStyleBuilderDialog(
+            initialStyle = editingCustomUiStyle,
+            onSave = { created ->
+                ThemeManager.saveCustomUiStyle(created, applyImmediately = true, context = context)
+                showCustomUiStyleBuilder = false
+                editingCustomUiStyle = null
+            },
+            onDismiss = {
+                showCustomUiStyleBuilder = false
+                editingCustomUiStyle = null
+            }
+        )
+        return
+    }
+
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             modifier = Modifier
@@ -121,7 +142,7 @@ fun ThemePickerDialog(
                 .testTag("theme_picker_dialog"),
             color = palette.surface.copy(alpha = 1f),
             shape = uiConfig.cardShape,
-            border = BorderStroke(uiConfig.uiStyle.borderWidthDp.dp, palette.border)
+            border = BorderStroke(uiConfig.effectiveBorderWidthDp.dp, palette.border)
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
                 Row(
@@ -148,7 +169,7 @@ fun ThemePickerDialog(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "$activeThemeName • ${uiConfig.uiStyle.displayName}",
+                                text = "$activeThemeName • ${uiConfig.activeUiStyleDisplayName}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = palette.textMuted,
                                 fontSize = 11.sp,
@@ -216,18 +237,125 @@ fun ThemePickerDialog(
                                 modifier = Modifier.padding(10.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(
-                                    text = "${strings.uiStyleLabel.uppercase()} (10)",
-                                    color = palette.accentPrimary,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "${strings.uiStyleLabel.uppercase()} (${StudioUiStyle.entries.size + customUiStyles.size})",
+                                        color = palette.accentPrimary,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    OutlinedButton(
+                                        onClick = {
+                                            editingCustomUiStyle = null
+                                            showCustomUiStyleBuilder = true
+                                        },
+                                        border = BorderStroke(1.dp, palette.accentPrimary),
+                                        shape = uiConfig.chipShape,
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("create_custom_ui_style_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Add,
+                                            contentDescription = null,
+                                            tint = palette.accentPrimary,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = "Create UI Style",
+                                            color = palette.accentPrimary,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                                if (customUiStyles.isNotEmpty()) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        customUiStyles.forEach { customStyle ->
+                                            val isCustomStyleActive = activeCustomUiStyleId == customStyle.id
+                                            Surface(
+                                                color = if (isCustomStyleActive) palette.accentContainer else palette.cardBg,
+                                                shape = uiConfig.chipShape,
+                                                border = BorderStroke(
+                                                    if (isCustomStyleActive) 1.5.dp else 1.dp,
+                                                    if (isCustomStyleActive) palette.accentPrimary else palette.border
+                                                ),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(uiConfig.chipShape)
+                                                    .clickable {
+                                                        ThemeManager.selectCustomUiStyle(customStyle.id, context)
+                                                    }
+                                                    .testTag("custom_ui_style_option_${customStyle.id}")
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(start = 10.dp, end = 2.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Column(modifier = Modifier.weight(1f).padding(vertical = 6.dp)) {
+                                                        Text(
+                                                            text = customStyle.name,
+                                                            color = if (isCustomStyleActive) palette.onAccentContainer else palette.textPrimary,
+                                                            fontSize = 11.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        Text(
+                                                            text = "${customStyle.cornerRadiusDp.toInt()}dp • ${String.format("%.1f", customStyle.borderWidthDp)}dp border • ${(customStyle.surfaceAlpha * 100).toInt()}%",
+                                                            color = if (isCustomStyleActive) palette.onAccentContainer.copy(alpha = 0.8f) else palette.textMuted,
+                                                            fontSize = 9.sp
+                                                        )
+                                                    }
+                                                    IconButton(
+                                                        onClick = {
+                                                            editingCustomUiStyle = customStyle
+                                                            showCustomUiStyleBuilder = true
+                                                        },
+                                                        modifier = Modifier
+                                                            .minimumInteractiveComponentSize()
+                                                            .testTag("edit_custom_ui_style_${customStyle.id}")
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Edit,
+                                                            contentDescription = "Edit ${customStyle.name}",
+                                                            tint = if (isCustomStyleActive) palette.onAccentContainer else palette.textSecondary,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    }
+                                                    IconButton(
+                                                        onClick = {
+                                                            ThemeManager.deleteCustomUiStyle(customStyle.id, context)
+                                                        },
+                                                        modifier = Modifier
+                                                            .minimumInteractiveComponentSize()
+                                                            .testTag("delete_custom_ui_style_${customStyle.id}")
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Delete,
+                                                            contentDescription = "Delete ${customStyle.name}",
+                                                            tint = palette.danger,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     StudioUiStyle.entries.forEach { style ->
-                                        val isStyleActive = uiConfig.uiStyle == style
+                                        val isStyleActive = uiConfig.customUiStyleId == null && uiConfig.uiStyle == style
                                         Surface(
                                             color = if (isStyleActive) palette.accentContainer else palette.cardBg,
                                             shape = uiConfig.chipShape,
@@ -253,6 +381,17 @@ fun ThemePickerDialog(
                                         }
                                     }
                                 }
+
+                                Text(
+                                    text = "THEME FONT",
+                                    color = palette.accentPrimary,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                ThemeFontPickerRow(
+                                    selectedFontKey = uiConfig.fontKey,
+                                    onSelectFont = { ThemeManager.setThemeFont(it, context) }
+                                )
 
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -369,7 +508,7 @@ fun ThemePickerDialog(
                                 color = if (isSelected) palette.cardBg else palette.surfaceVariant,
                                 shape = uiConfig.cardShape,
                                 border = BorderStroke(
-                                    width = if (isSelected) 1.5.dp else uiConfig.uiStyle.borderWidthDp.dp,
+                                    width = if (isSelected) 1.5.dp else uiConfig.effectiveBorderWidthDp.dp,
                                     color = if (isSelected) palette.accentPrimary else palette.border
                                 ),
                                 modifier = Modifier
@@ -495,7 +634,7 @@ fun ThemePickerDialog(
                             color = if (isSelected) palette.cardBg else palette.surfaceVariant,
                             shape = uiConfig.cardShape,
                             border = BorderStroke(
-                                width = if (isSelected) 1.5.dp else uiConfig.uiStyle.borderWidthDp.dp,
+                                width = if (isSelected) 1.5.dp else uiConfig.effectiveBorderWidthDp.dp,
                                 color = if (isSelected) palette.accentPrimary else palette.border
                             ),
                             modifier = Modifier

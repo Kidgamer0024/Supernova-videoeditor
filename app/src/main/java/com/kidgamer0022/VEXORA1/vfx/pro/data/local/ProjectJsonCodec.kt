@@ -29,6 +29,8 @@ import com.kidgamer0022.VEXORA1.vfx.pro.model.EnvironmentHdrPreset
 import com.kidgamer0022.VEXORA1.vfx.pro.model.EnvironmentMap3DConfig
 import com.kidgamer0022.VEXORA1.vfx.pro.model.ExportResolution
 import com.kidgamer0022.VEXORA1.vfx.pro.model.FrameRate
+import com.kidgamer0022.VEXORA1.vfx.pro.model.GradientConfig
+import com.kidgamer0022.VEXORA1.vfx.pro.model.GradientKind
 import com.kidgamer0022.VEXORA1.vfx.pro.model.HslAdjustment
 import com.kidgamer0022.VEXORA1.vfx.pro.model.HslBand
 import com.kidgamer0022.VEXORA1.vfx.pro.model.Keyframe
@@ -307,6 +309,21 @@ object ProjectJsonCodec {
                 put("copyBgOpacityDecay", eff.copyBgOpacityDecay.toDouble())
                 put("copyBgFlipAlternate", eff.copyBgFlipAlternate)
                 put("copyBgTintMix", eff.copyBgTintMix.toDouble())
+                if (eff.keyframes.isNotEmpty()) {
+                    val fxKfArr = JSONArray()
+                    eff.keyframes.forEach { kf ->
+                        fxKfArr.put(JSONObject().apply {
+                            put("id", kf.id)
+                            put("timeMs", kf.timeMs)
+                            put("value", kf.value.toDouble())
+                            put("easing", encodeEasing(kf.easing))
+                        })
+                    }
+                    put("keyframes", fxKfArr)
+                }
+                if (eff.paramKeyframes.isNotEmpty()) {
+                    put("paramKeyframes", encodeParamKeyframeMap(eff.paramKeyframes))
+                }
             })
         }
         obj.put("effects", effectsArr)
@@ -343,6 +360,24 @@ object ProjectJsonCodec {
                 put("strokeWidth", sc.strokeWidth.toDouble())
                 put("cornerRadius", sc.cornerRadius.toDouble())
             })
+        }
+
+        clip.gradientConfig?.let { gc ->
+            obj.put("gradientConfig", JSONObject().apply {
+                put("kind", gc.kind.name)
+                put("startColorHex", gc.startColorHex)
+                put("midColorHex", gc.midColorHex)
+                put("endColorHex", gc.endColorHex)
+                put("useMidColor", gc.useMidColor)
+                put("angleDeg", gc.angleDeg.toDouble())
+                put("midpoint", gc.midpoint.toDouble())
+                put("opacity", gc.opacity.toDouble())
+                put("animateSpeed", gc.animateSpeed.toDouble())
+            })
+        }
+
+        if (clip.elementParamKeyframes.isNotEmpty()) {
+            obj.put("elementParamKeyframes", encodeParamKeyframeMap(clip.elementParamKeyframes))
         }
 
         clip.stickerConfig?.let { st ->
@@ -743,7 +778,24 @@ object ProjectJsonCodec {
                     copyBgAngleDeg = eObj.optDouble("copyBgAngleDeg", 0.0).toFloat(),
                     copyBgOpacityDecay = eObj.optDouble("copyBgOpacityDecay", 0.68).toFloat(),
                     copyBgFlipAlternate = eObj.optBoolean("copyBgFlipAlternate", true),
-                    copyBgTintMix = eObj.optDouble("copyBgTintMix", 0.24).toFloat()
+                    copyBgTintMix = eObj.optDouble("copyBgTintMix", 0.24).toFloat(),
+                    keyframes = eObj.optJSONArray("keyframes")?.let { arr ->
+                        buildList {
+                            for (k in 0 until arr.length()) {
+                                val kfObj = arr.optJSONObject(k) ?: continue
+                                add(
+                                    Keyframe(
+                                        id = kfObj.optString("id"),
+                                        timeMs = kfObj.optLong("timeMs", 0L),
+                                        value = kfObj.optDouble("value", 0.5).toFloat().coerceIn(0f, 1f),
+                                        easing = kfObj.optJSONObject("easing")?.let { decodeEasing(it) }
+                                            ?: EasingType.CubicBezier(0.42f, 0f, 0.58f, 1f)
+                                    )
+                                )
+                            }
+                        }.sortedBy { it.timeMs }
+                    } ?: emptyList(),
+                    paramKeyframes = eObj.optJSONObject("paramKeyframes")?.let { decodeParamKeyframeMap(it) } ?: emptyMap()
                 )
             }
         }
@@ -786,6 +838,23 @@ object ProjectJsonCodec {
                 cornerRadius = sc.optDouble("cornerRadius", 16.0).toFloat()
             )
         }
+
+        val gradientConfig = obj.optJSONObject("gradientConfig")?.let { gc ->
+            GradientConfig(
+                kind = safeEnum(gc.optString("kind"), GradientKind.LINEAR),
+                startColorHex = gc.optLong("startColorHex", 0xFF7C3AEDL),
+                midColorHex = gc.optLong("midColorHex", 0xFF00E5FFL),
+                endColorHex = gc.optLong("endColorHex", 0xFFFF2E93L),
+                useMidColor = gc.optBoolean("useMidColor", false),
+                angleDeg = gc.optDouble("angleDeg", 45.0).toFloat(),
+                midpoint = gc.optDouble("midpoint", 0.5).toFloat().coerceIn(0.05f, 0.95f),
+                opacity = gc.optDouble("opacity", 1.0).toFloat().coerceIn(0f, 1f),
+                animateSpeed = gc.optDouble("animateSpeed", 0.0).toFloat().coerceIn(0f, 3f)
+            )
+        }
+        val elementParamKeyframes = obj.optJSONObject("elementParamKeyframes")?.let {
+            decodeParamKeyframeMap(it)
+        } ?: emptyMap()
 
         val stickerConfig = obj.optJSONObject("stickerConfig")?.let { st ->
             val stType = safeEnum(st.optString("type"), StickerType.FLAME)
@@ -1175,8 +1244,53 @@ object ProjectJsonCodec {
             nestedCompConfig = nestedCompConfig,
             stabilizationConfig = stabilizationConfig,
             multiCamConfig = multiCamConfig,
+            gradientConfig = gradientConfig,
+            elementParamKeyframes = elementParamKeyframes,
             zOrder = obj.optInt("zOrder", 0)
         )
+    }
+
+    private fun encodeParamKeyframeMap(map: Map<String, List<Keyframe>>): JSONObject {
+        val root = JSONObject()
+        for ((key, list) in map) {
+            if (list.isEmpty()) continue
+            val arr = JSONArray()
+            list.forEach { kf ->
+                arr.put(JSONObject().apply {
+                    put("id", kf.id)
+                    put("timeMs", kf.timeMs)
+                    put("value", kf.value.toDouble())
+                    put("easing", encodeEasing(kf.easing))
+                })
+            }
+            root.put(key, arr)
+        }
+        return root
+    }
+
+    private fun decodeParamKeyframeMap(obj: JSONObject): Map<String, List<Keyframe>> {
+        val out = mutableMapOf<String, List<Keyframe>>()
+        val iter = obj.keys()
+        while (iter.hasNext()) {
+            val key = iter.next()
+            val arr = obj.optJSONArray(key) ?: continue
+            val list = buildList {
+                for (i in 0 until arr.length()) {
+                    val kfObj = arr.optJSONObject(i) ?: continue
+                    add(
+                        Keyframe(
+                            id = kfObj.optString("id"),
+                            timeMs = kfObj.optLong("timeMs", 0L),
+                            value = kfObj.optDouble("value", 0.0).toFloat(),
+                            easing = kfObj.optJSONObject("easing")?.let { decodeEasing(it) }
+                                ?: EasingType.CubicBezier(0.42f, 0f, 0.58f, 1f)
+                        )
+                    )
+                }
+            }.sortedBy { it.timeMs }
+            if (list.isNotEmpty()) out[key] = list
+        }
+        return out
     }
 
     private fun encodeEasing(easing: EasingType): JSONObject {

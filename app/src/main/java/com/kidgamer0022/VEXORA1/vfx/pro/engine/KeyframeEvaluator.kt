@@ -457,7 +457,7 @@ object KeyframeEvaluator {
         // Apply nearest parent first up to root ancestor
         for (parent in chain) {
             val pt = evaluateClipTransform(parent, currentTimeMs)
-            val nullCfg = parent.nullConfig ?: NullConfig()
+            val nullCfg = parent.evaluateNullAt(currentTimeMs) ?: NullConfig()
             val w = nullCfg.influence.coerceIn(0f, 2f)
 
             val pPosX = if (nullCfg.inheritPosition) pt.positionX * w else 0f
@@ -518,7 +518,7 @@ object KeyframeEvaluator {
                     (clip.cameraConfig?.isActive != false)
             } ?: return EvaluatedCameraFrame()
 
-        val cfg = activeCamera.cameraConfig ?: CameraConfig()
+        val cfg = activeCamera.evaluateCameraAt(currentTimeMs) ?: CameraConfig()
         val worldT = evaluateClipWorldTransform(activeCamera, project, currentTimeMs)
         val spanMs = activeCamera.durationMs.coerceAtLeast(1L).toFloat()
         val progress = ((currentTimeMs - activeCamera.startTimeMs) / spanMs).coerceIn(0f, 1f)

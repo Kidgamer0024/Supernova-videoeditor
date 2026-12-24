@@ -50,6 +50,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -125,10 +126,13 @@ fun CustomThemeBuilderDialog(
     var accentTertiaryHex by remember(initialTheme) {
         mutableStateOf(initialTheme?.accentTertiaryHex ?: 0xFFFFB020)
     }
+    var fontKey by remember(initialTheme) {
+        mutableStateOf(initialTheme?.fontKey ?: "STYLE_DEFAULT")
+    }
     var selectedRole by remember { mutableStateOf(ThemeColorRole.ACCENT_PRIMARY) }
 
     val draftTheme = remember(
-        themeId, name, isLight, backgroundHex, surfaceHex, accentPrimaryHex, accentSecondaryHex, accentTertiaryHex
+        themeId, name, isLight, backgroundHex, surfaceHex, accentPrimaryHex, accentSecondaryHex, accentTertiaryHex, fontKey
     ) {
         CustomThemeDefinition(
             id = themeId,
@@ -138,10 +142,12 @@ fun CustomThemeBuilderDialog(
             surfaceHex = surfaceHex,
             accentPrimaryHex = accentPrimaryHex,
             accentSecondaryHex = accentSecondaryHex,
-            accentTertiaryHex = accentTertiaryHex
+            accentTertiaryHex = accentTertiaryHex,
+            fontKey = fontKey
         )
     }
     val previewPalette = remember(draftTheme) { paletteForCustomTheme(draftTheme) }
+    val previewFont = remember(fontKey) { resolveThemeFontFamily(fontKey) ?: FontFamily.Default }
 
     val activeHex = when (selectedRole) {
         ThemeColorRole.ACCENT_PRIMARY -> accentPrimaryHex
@@ -244,6 +250,7 @@ fun CustomThemeBuilderDialog(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = name.ifBlank { "My Studio Theme" },
+                                    fontFamily = previewFont,
                                     color = previewPalette.textPrimary,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp,
@@ -252,6 +259,7 @@ fun CustomThemeBuilderDialog(
                                 )
                                 Text(
                                     text = if (previewPalette.isLight) "Light Studio Preview" else "Dark Studio Preview",
+                                    fontFamily = previewFont,
                                     color = previewPalette.textMuted,
                                     fontSize = 10.sp
                                 )
@@ -262,6 +270,7 @@ fun CustomThemeBuilderDialog(
                             ) {
                                 Text(
                                     text = "Export",
+                                    fontFamily = previewFont,
                                     color = previewPalette.onAccentPrimary,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 11.sp,
@@ -566,6 +575,20 @@ fun CustomThemeBuilderDialog(
                     )
                 }
 
+                // Theme Font Picker
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "THEME FONT",
+                        color = chromePalette.accentPrimary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    ThemeFontPickerRow(
+                        selectedFontKey = fontKey,
+                        onSelectFont = { fontKey = it }
+                    )
+                }
+
                 // Bottom Action Row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -598,7 +621,8 @@ fun CustomThemeBuilderDialog(
                                     surfaceHex = finalSurface,
                                     accentPrimaryHex = finalPrimary,
                                     accentSecondaryHex = finalSecondary,
-                                    accentTertiaryHex = finalTertiary
+                                    accentTertiaryHex = finalTertiary,
+                                    fontKey = fontKey
                                 )
                             )
                         },

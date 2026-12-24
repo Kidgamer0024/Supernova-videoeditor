@@ -223,11 +223,12 @@ class GiphyClient(
             val clipDurMs = ((parsedMeta?.totalDurationMs ?: 3000L).coerceAtLeast(1500L))
                 .coerceAtMost(12_000L)
 
+            val cleanTitle = item.title.ifBlank { if (item.isSticker) "Giphy Sticker" else "Giphy GIF" }
             val registeredUri = DeviceMediaScanner.registerExternalFileInStudioLibrary(
                 context = appCtx,
                 file = outFile,
                 mimeType = "image/gif",
-                title = item.title.ifBlank { if (item.isSticker) "Giphy Sticker" else "Giphy GIF" }
+                title = cleanTitle
             ).toString()
 
             onProgress(1.0f)

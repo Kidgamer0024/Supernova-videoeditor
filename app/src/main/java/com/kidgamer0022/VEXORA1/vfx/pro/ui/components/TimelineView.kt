@@ -87,6 +87,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -99,6 +100,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
@@ -172,6 +174,12 @@ fun TimelineView(
     pxPerSecondMultiplier: Float = 1f,
     onToggleTrackVisibility: ((String) -> Unit)? = null,
     openLayersTrigger: Int = 0,
+    selectedEffectId: String? = null,
+    onSelectEffect: (String, String?) -> Unit = { _, _ -> },
+    onToggleEffectKeyframe: (String, String, Long) -> Unit = { _, _, _ -> },
+    onToggleEffectsAndElementsKeyframe: (String) -> Unit = {},
+    isEffectsAndElementsSelected: Boolean = false,
+    onSelectEffectsAndElements: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
@@ -283,9 +291,12 @@ fun TimelineView(
                             selectedClipId = selectedClipId,
                             selectedClip = selectedClip,
                             activeProperty = activeProperty,
+                            isEffectsAndElementsSelected = isEffectsAndElementsSelected,
                             timeMsFlow = currentTimeMsFlow,
                             fallbackTimeMs = currentTimeMs,
                             onToggleKeyframe = onToggleKeyframe,
+                            onToggleEffectsAndElementsKeyframe = onToggleEffectsAndElementsKeyframe,
+                            onSelectEffectsAndElements = onSelectEffectsAndElements,
                             onSelectProperty = onSelectProperty
                         )
                     }
@@ -543,7 +554,7 @@ fun TimelineView(
                         val isEffectsExpanded = track.id in expandedEffectTrackIds
                         val trackEffectsCount = track.clips.sumOf { it.effects.size }
                         val fxPanelHeightDp = if (isEffectsExpanded) {
-                            (trackEffectsCount.coerceAtLeast(1) * 20 + 8).dp
+                            (trackEffectsCount.coerceAtLeast(1) * 26 + 8).dp
                         } else 0.dp
                         val toggleExpand = {
                             expandedEffectTrackIds = if (isEffectsExpanded) {
@@ -871,7 +882,10 @@ fun TimelineView(
                                 val trackEffects = remember(track.clips) {
                                     track.clips.flatMap { clip -> clip.effects.map { fx -> clip to fx } }
                                 }
-                                val fxPanelHeightDp = (trackEffects.size.coerceAtLeast(1) * 20 + 8).dp
+                                val fxPanelHeightDp = (trackEffects.size.coerceAtLeast(1) * 26 + 8).dp
+                                val currentOnMoveEffectWindow by rememberUpdatedState(onMoveEffectWindow)
+                                val currentPxPerSecond by rememberUpdatedState(pxPerSecond)
+                                val density = LocalDensity.current.density
                                 Surface(
                                     color = palette.surfaceVariant.copy(alpha = 0.42f),
                                     modifier = Modifier
@@ -901,52 +915,262 @@ fun TimelineView(
                                                 .padding(vertical = 4.dp)
                                         ) {
                                             trackEffects.forEachIndexed { fxRowIdx, (clip, fx) ->
-                                                val absStartMs = (clip.startTimeMs + fx.startOffsetMs).coerceAtLeast(0L)
-                                                val fxDurMs = (fx.durationMs ?: (clip.durationMs - fx.startOffsetMs)).coerceAtLeast(300L)
+                                                val fxBaseDur = (fx.durationMs ?: (clip.durationMs - fx.startOffsetMs)).coerceAtLeast(300L)
+                                                var fxDragStartMs by remember(fx.id) { mutableLongStateOf(fx.startOffsetMs) }
+                                                var fxDragDurMs by remember(fx.id) { mutableLongStateOf(fxBaseDur) }
+                                                var isDraggingFx by remember(fx.id) { mutableStateOf(false) }
+                                                var isResizingFx by remember(fx.id) { mutableStateOf(false) }
+                                                val currentFx by rememberUpdatedState(fx)
+                                                val currentFxBaseDur by rememberUpdatedState(fxBaseDur)
+                                                val currentClipRef by rememberUpdatedState(clip)
+
+                                                val effFxStart = if (isDraggingFx || isResizingFx) fxDragStartMs else fx.startOffsetMs
+                                                val effFxDur = if (isResizingFx) fxDragDurMs else fxBaseDur
+                                                val absStartMs = (clip.startTimeMs + effFxStart).coerceAtLeast(0L)
                                                 val startXDp = (absStartMs / 1000f * pxPerSecond).dp
-                                                val widthDp = (fxDurMs / 1000f * pxPerSecond).coerceAtLeast(52f).dp
-                                                val topYDp = (fxRowIdx * 20).dp
+                                                val widthDp = (effFxDur / 1000f * pxPerSecond).coerceAtLeast(92f).dp
+                                                val topYDp = (fxRowIdx * 26).dp
                                                 val fxName = fx.customName?.takeIf { it.isNotBlank() } ?: fx.effectiveName
-                                                Surface(
-                                                    color = Color(fx.colorHex).copy(alpha = if (fx.isEnabled) 0.88f else 0.38f),
-                                                    shape = RoundedCornerShape(4.dp),
-                                                    border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.55f)),
+                                                val isFxSelected = selectedEffectId == fx.id
+                                                val playheadLocalMs = (playheadTimeProvider() - clip.startTimeMs).coerceIn(0L, clip.durationMs.coerceAtLeast(1L))
+                                                val hasKfAtHead = fx.hasKeyframeAt(playheadLocalMs)
+
+                                                Box(
                                                     modifier = Modifier
                                                         .offset(x = startXDp, y = topYDp)
                                                         .width(widthDp)
-                                                        .height(17.dp)
-                                                        .clip(RoundedCornerShape(4.dp))
-                                                        .clickable { onSelectClip(clip.id) }
-                                                        .testTag("timeline_expanded_fx_${fx.id}")
+                                                        .height(22.dp)
                                                 ) {
-                                                    Row(
+                                                    Surface(
+                                                        color = Color(fx.colorHex).copy(
+                                                            alpha = when {
+                                                                !fx.isEnabled -> 0.35f
+                                                                isFxSelected -> 0.96f
+                                                                else -> 0.78f
+                                                            }
+                                                        ),
+                                                        shape = RoundedCornerShape(5.dp),
+                                                        border = BorderStroke(
+                                                            if (isFxSelected) 1.5.dp else 0.75.dp,
+                                                            if (isFxSelected) palette.accentPrimary else Color.White.copy(alpha = 0.55f)
+                                                        ),
                                                         modifier = Modifier
                                                             .fillMaxSize()
-                                                            .padding(horizontal = 5.dp),
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                            .clip(RoundedCornerShape(5.dp))
+                                                            .testTag("timeline_expanded_fx_${fx.id}")
                                                     ) {
-                                                        Icon(
-                                                            imageVector = Icons.Default.AutoFixHigh,
-                                                            contentDescription = null,
-                                                            tint = Color.White,
-                                                            modifier = Modifier.size(9.dp)
-                                                        )
-                                                        Text(
-                                                            text = fxName,
-                                                            color = Color.White,
-                                                            fontSize = 8.sp,
-                                                            fontWeight = FontWeight.Bold,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis,
-                                                            modifier = Modifier.weight(1f, fill = false)
-                                                        )
-                                                        Text(
-                                                            text = String.format(java.util.Locale.US, "%.1fs", fxDurMs / 1000f),
-                                                            color = Color.White.copy(alpha = 0.88f),
-                                                            fontSize = 7.sp,
-                                                            maxLines = 1
-                                                        )
+                                                        Row(
+                                                            modifier = Modifier.fillMaxSize(),
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            // Left trim handle
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .width(12.dp)
+                                                                    .fillMaxHeight()
+                                                                    .background(Color.Black.copy(alpha = 0.28f))
+                                                                    .pointerInput(clip.id, fx.id) {
+                                                                        var originStart = 0L
+                                                                        var originDur = 0L
+                                                                        var accumLeft = 0f
+                                                                        detectHorizontalDragGestures(
+                                                                            onDragStart = {
+                                                                                originStart = currentFx.startOffsetMs
+                                                                                originDur = currentFxBaseDur
+                                                                                accumLeft = 0f
+                                                                                fxDragStartMs = originStart
+                                                                                fxDragDurMs = originDur
+                                                                                isResizingFx = true
+                                                                                onSelectEffect(currentClipRef.id, currentFx.id)
+                                                                            },
+                                                                            onDragEnd = {
+                                                                                if (isResizingFx) {
+                                                                                    currentOnMoveEffectWindow(currentClipRef.id, currentFx.id, fxDragStartMs, fxDragDurMs)
+                                                                                }
+                                                                                isResizingFx = false
+                                                                            },
+                                                                            onDragCancel = {
+                                                                                isResizingFx = false
+                                                                                fxDragStartMs = currentFx.startOffsetMs
+                                                                                fxDragDurMs = currentFxBaseDur
+                                                                            },
+                                                                            onHorizontalDrag = { change, dragAmount ->
+                                                                                change.consume()
+                                                                                val pxSec = currentPxPerSecond * density
+                                                                                accumLeft += (dragAmount / pxSec) * 1000f
+                                                                                val endMs = originStart + originDur
+                                                                                val newStart = (originStart + accumLeft.roundToLong()).coerceIn(0L, (endMs - 300L).coerceAtLeast(0L))
+                                                                                fxDragStartMs = newStart
+                                                                                fxDragDurMs = (endMs - newStart).coerceAtLeast(300L)
+                                                                            }
+                                                                        )
+                                                                    }
+                                                                    .testTag("timeline_effect_left_handle_${fx.id}"),
+                                                                contentAlignment = Alignment.Center
+                                                            ) {
+                                                                Icon(
+                                                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                                                    contentDescription = "Trim Effect Start",
+                                                                    tint = Color.White,
+                                                                    modifier = Modifier.size(10.dp)
+                                                                )
+                                                            }
+
+                                                            // Body: tap to select effect, drag to move timing
+                                                            Row(
+                                                                modifier = Modifier
+                                                                    .weight(1f)
+                                                                    .fillMaxHeight()
+                                                                    .pointerInput(clip.id, fx.id) {
+                                                                        var originStart = 0L
+                                                                        var accumMove = 0f
+                                                                        detectHorizontalDragGestures(
+                                                                            onDragStart = {
+                                                                                originStart = currentFx.startOffsetMs
+                                                                                accumMove = 0f
+                                                                                fxDragStartMs = originStart
+                                                                                isDraggingFx = true
+                                                                                onSelectEffect(currentClipRef.id, currentFx.id)
+                                                                            },
+                                                                            onDragEnd = {
+                                                                                if (isDraggingFx && fxDragStartMs != currentFx.startOffsetMs) {
+                                                                                    currentOnMoveEffectWindow(currentClipRef.id, currentFx.id, fxDragStartMs, currentFx.durationMs)
+                                                                                }
+                                                                                isDraggingFx = false
+                                                                            },
+                                                                            onDragCancel = {
+                                                                                isDraggingFx = false
+                                                                                fxDragStartMs = currentFx.startOffsetMs
+                                                                            },
+                                                                            onHorizontalDrag = { change, dragAmount ->
+                                                                                change.consume()
+                                                                                val pxSec = currentPxPerSecond * density
+                                                                                accumMove += (dragAmount / pxSec) * 1000f
+                                                                                val maxStart = (currentClipRef.durationMs - (currentFx.durationMs ?: 300L)).coerceAtLeast(0L)
+                                                                                fxDragStartMs = (originStart + accumMove.roundToLong()).coerceIn(0L, maxStart)
+                                                                            }
+                                                                        )
+                                                                    }
+                                                                    .clickable { onSelectEffect(clip.id, fx.id) }
+                                                                    .padding(horizontal = 4.dp),
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                                            ) {
+                                                                Icon(
+                                                                    imageVector = Icons.Default.AutoFixHigh,
+                                                                    contentDescription = null,
+                                                                    tint = Color.White,
+                                                                    modifier = Modifier.size(9.dp)
+                                                                )
+                                                                Text(
+                                                                    text = fxName,
+                                                                    color = Color.White,
+                                                                    fontSize = 8.sp,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis,
+                                                                    modifier = Modifier.weight(1f, fill = false)
+                                                                )
+                                                                val totalFxKfTimes = fx.allKeyframeTimesMs()
+                                                                if (totalFxKfTimes.isNotEmpty()) {
+                                                                    Text(
+                                                                        text = "◆${totalFxKfTimes.size}",
+                                                                        color = palette.accentTertiary,
+                                                                        fontSize = 7.sp,
+                                                                        fontWeight = FontWeight.Bold,
+                                                                        maxLines = 1
+                                                                    )
+                                                                }
+                                                            }
+
+                                                            // Inline Keyframe Toggle Diamond Button
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .width(20.dp)
+                                                                    .fillMaxHeight()
+                                                                    .background(if (hasKfAtHead) palette.accentTertiary.copy(alpha = 0.35f) else Color.Black.copy(alpha = 0.22f))
+                                                                    .clickable {
+                                                                        onToggleEffectKeyframe(clip.id, fx.id, playheadTimeProvider())
+                                                                    }
+                                                                    .testTag("timeline_fx_keyframe_btn_${fx.id}"),
+                                                                contentAlignment = Alignment.Center
+                                                            ) {
+                                                                Box(
+                                                                    modifier = Modifier
+                                                                        .size(7.dp)
+                                                                        .rotate(45f)
+                                                                        .background(if (hasKfAtHead) palette.accentTertiary else Color.Transparent)
+                                                                        .border(1.dp, if (hasKfAtHead) Color.White else Color.White.copy(alpha = 0.85f))
+                                                                )
+                                                            }
+
+                                                            // Right trim handle
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .width(12.dp)
+                                                                    .fillMaxHeight()
+                                                                    .background(Color.Black.copy(alpha = 0.28f))
+                                                                    .pointerInput(clip.id, fx.id) {
+                                                                        var originStart = 0L
+                                                                        var originDur = 0L
+                                                                        var accumRight = 0f
+                                                                        detectHorizontalDragGestures(
+                                                                            onDragStart = {
+                                                                                originStart = currentFx.startOffsetMs
+                                                                                originDur = currentFxBaseDur
+                                                                                accumRight = 0f
+                                                                                fxDragStartMs = originStart
+                                                                                fxDragDurMs = originDur
+                                                                                isResizingFx = true
+                                                                                onSelectEffect(currentClipRef.id, currentFx.id)
+                                                                            },
+                                                                            onDragEnd = {
+                                                                                if (isResizingFx) {
+                                                                                    currentOnMoveEffectWindow(currentClipRef.id, currentFx.id, originStart, fxDragDurMs)
+                                                                                }
+                                                                                isResizingFx = false
+                                                                            },
+                                                                            onDragCancel = {
+                                                                                isResizingFx = false
+                                                                                fxDragDurMs = currentFxBaseDur
+                                                                            },
+                                                                            onHorizontalDrag = { change, dragAmount ->
+                                                                                change.consume()
+                                                                                val pxSec = currentPxPerSecond * density
+                                                                                accumRight += (dragAmount / pxSec) * 1000f
+                                                                                val maxDur = (currentClipRef.durationMs - originStart).coerceAtLeast(300L)
+                                                                                fxDragDurMs = (originDur + accumRight.roundToLong()).coerceIn(300L, maxDur)
+                                                                            }
+                                                                        )
+                                                                    }
+                                                                    .testTag("timeline_effect_right_handle_${fx.id}"),
+                                                                contentAlignment = Alignment.Center
+                                                            ) {
+                                                                Icon(
+                                                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                                    contentDescription = "Trim Effect Duration",
+                                                                    tint = Color.White,
+                                                                    modifier = Modifier.size(10.dp)
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+
+                                                    // Diamond keyframe markers along the expanded effect bar (all options)
+                                                    fx.allKeyframeTimesMs().forEach { kfTimeMs ->
+                                                        val relToFxStartMs = kfTimeMs - effFxStart
+                                                        if (relToFxStartMs in 0L..effFxDur) {
+                                                            val kfXDp = (relToFxStartMs / 1000f * pxPerSecond).dp
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .offset(x = (kfXDp - 3.dp).coerceAtLeast(10.dp), y = 1.dp)
+                                                                    .size(6.dp)
+                                                                    .rotate(45f)
+                                                                    .background(palette.accentTertiary)
+                                                                    .border(0.7.dp, Color.White)
+                                                                    .clickable { onSeek((clip.startTimeMs + kfTimeMs).coerceAtLeast(0L)) }
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }
@@ -1089,21 +1313,28 @@ private fun TimelineKeyframeButton(
     selectedClipId: String?,
     selectedClip: ClipItem?,
     activeProperty: AnimatableProperty,
+    isEffectsAndElementsSelected: Boolean = false,
     timeMsFlow: StateFlow<Long>?,
     fallbackTimeMs: Long,
     onToggleKeyframe: (String) -> Unit,
+    onToggleEffectsAndElementsKeyframe: (String) -> Unit = {},
+    onSelectEffectsAndElements: () -> Unit = {},
     onSelectProperty: (AnimatableProperty) -> Unit
 ) {
     val palette = studioPalette()
     var showPropMenu by remember { mutableStateOf(false) }
-    val isMoveActive = activeProperty == AnimatableProperty.POSITION_X || activeProperty == AnimatableProperty.POSITION_Y
-    val isPivotActive = activeProperty == AnimatableProperty.PIVOT_X || activeProperty == AnimatableProperty.PIVOT_Y
+    val isMoveActive = !isEffectsAndElementsSelected && (activeProperty == AnimatableProperty.POSITION_X || activeProperty == AnimatableProperty.POSITION_Y)
+    val isPivotActive = !isEffectsAndElementsSelected && (activeProperty == AnimatableProperty.PIVOT_X || activeProperty == AnimatableProperty.PIVOT_Y)
     val activePropertyLabel = when {
+        isEffectsAndElementsSelected -> "Effects & Elements"
         isMoveActive -> "Move"
         isPivotActive -> "Pivot"
         else -> activeProperty.displayName
     }
-    val hasAnyKeyframes = selectedClip != null && selectedClip.keyframeTracks.isNotEmpty()
+    val hasAnyKeyframes = selectedClip != null && (
+        selectedClip.keyframeTracks.isNotEmpty() ||
+            selectedClip.allEffectsAndElementsKeyframeTimesMs().isNotEmpty()
+        )
     val sampledTimeMs = if (hasAnyKeyframes && timeMsFlow != null) {
         timeMsFlow.collectAsState().value
     } else {
@@ -1113,6 +1344,7 @@ private fun TimelineKeyframeButton(
         false
     } else {
         when {
+            isEffectsAndElementsSelected -> selectedClip?.hasEffectsOrElementsKeyframeAt(sampledTimeMs) == true
             isMoveActive -> {
                 selectedClip?.hasKeyframeAt(AnimatableProperty.POSITION_X, sampledTimeMs) == true ||
                     selectedClip?.hasKeyframeAt(AnimatableProperty.POSITION_Y, sampledTimeMs) == true
@@ -1129,7 +1361,11 @@ private fun TimelineKeyframeButton(
         Surface(
             onClick = {
                 if (selectedClipId != null) {
-                    onToggleKeyframe(selectedClipId)
+                    if (isEffectsAndElementsSelected) {
+                        onToggleEffectsAndElementsKeyframe(selectedClipId)
+                    } else {
+                        onToggleKeyframe(selectedClipId)
+                    }
                 }
             },
             enabled = selectedClipId != null,
@@ -1185,6 +1421,21 @@ private fun TimelineKeyframeButton(
             expanded = showPropMenu,
             onDismissRequest = { showPropMenu = false }
         ) {
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = "Effects and Elements",
+                        fontWeight = if (isEffectsAndElementsSelected) FontWeight.Bold else FontWeight.SemiBold,
+                        color = if (isEffectsAndElementsSelected) palette.accentSecondary else palette.accentPrimary
+                    )
+                },
+                modifier = Modifier.testTag("timeline_kf_prop_effects_and_elements"),
+                onClick = {
+                    onSelectEffectsAndElements()
+                    showPropMenu = false
+                }
+            )
+            HorizontalDivider()
             AnimatableProperty.entries
                 .filter { it != AnimatableProperty.POSITION_Y && it != AnimatableProperty.PIVOT_Y }
                 .forEach { prop ->
@@ -1193,7 +1444,7 @@ private fun TimelineKeyframeButton(
                         AnimatableProperty.PIVOT_X -> "Pivot (X/Y)"
                         else -> prop.displayName
                     }
-                    val isCur = when (prop) {
+                    val isCur = !isEffectsAndElementsSelected && when (prop) {
                         AnimatableProperty.POSITION_X -> isMoveActive
                         AnimatableProperty.PIVOT_X -> isPivotActive
                         else -> prop == activeProperty
@@ -1408,7 +1659,7 @@ private fun TrackRow(
                     clip.type != ClipType.AUDIO &&
                     clip.type != ClipType.CAMERA &&
                     clip.type != ClipType.NULL_OBJECT
-                val canQuickEditLayer = clip.type.isQuickEditableRigOrGraphic()
+                val canQuickEditLayer = clip.isQuickEditableLayer()
 
                 val thumbUri = clip.proxyUri?.takeIf { it.isNotBlank() } ?: clip.mediaUri
                 val microThumb by produceState<ImageBitmap?>(initialValue = null, key1 = thumbUri, key2 = clip.type) {
@@ -1736,8 +1987,11 @@ private fun TrackRow(
                                     kTrack.keyframes.map { kf -> prop to kf.timeMs }
                                 }
                             }
+                            val fxElMarkers = remember(clip.effects, clip.elementParamKeyframes) {
+                                clip.allEffectsAndElementsKeyframeTimesMs()
+                            }
                             val beatMarkers = clip.beatMarkersMs
-                            if (keyframeMarkers.isNotEmpty() || beatMarkers.isNotEmpty()) {
+                            if (keyframeMarkers.isNotEmpty() || fxElMarkers.isNotEmpty() || beatMarkers.isNotEmpty()) {
                                 TrackClipKeyframeOverlay(
                                     clipId = clip.id,
                                     clipStartTimeMs = effectiveStartMs,
@@ -1745,9 +1999,11 @@ private fun TrackRow(
                                     activeProperty = activeProperty,
                                     pxPerSecond = pxPerSecond,
                                     keyframeMarkers = keyframeMarkers,
+                                    effectsElementsMarkers = fxElMarkers,
                                     beatMarkers = beatMarkers,
                                     currentTimeMsFlow = currentTimeMsFlow,
                                     fallbackTimeMs = fallbackTimeMs,
+                                    accentPrimary = palette.accentPrimary,
                                     accentTertiary = palette.accentTertiary,
                                     accentSecondary = palette.accentSecondary,
                                     onSelectClip = onSelectClip,
@@ -1782,224 +2038,7 @@ private fun TrackRow(
                                 }
                             }
 
-                            // Interactive Effects Strip in Timeline: allows moving effect & adjusting duration via left/right arrows
-                            if (clip.effects.isNotEmpty()) {
-                                val activeEffects = clip.effects.filter { it.isEnabled }
-                                val displayEffects = (if (activeEffects.isNotEmpty()) activeEffects else clip.effects).take(2)
-                                val stripHeightDp = if (displayEffects.size > 1) 12.dp else 16.dp
-                                val currentOnMoveEffectWindow by rememberUpdatedState(onMoveEffectWindow)
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(if (displayEffects.size > 1) 25.dp else 17.dp)
-                                        .align(Alignment.BottomStart)
-                                        .padding(start = contentStartPadDp, end = contentEndPadDp, bottom = 1.dp)
-                                ) {
-                                    displayEffects.forEachIndexed { fxIdx, fx ->
-                                        val fxBaseDur = fx.durationMs ?: (clip.durationMs - fx.startOffsetMs).coerceAtLeast(300L)
-                                        var fxDragStartMs by remember(fx.id) {
-                                            mutableLongStateOf(fx.startOffsetMs)
-                                        }
-                                        var fxDragDurMs by remember(fx.id) {
-                                            mutableLongStateOf(fxBaseDur)
-                                        }
-                                        var isDraggingFx by remember(fx.id) { mutableStateOf(false) }
-                                        var isResizingFx by remember(fx.id) { mutableStateOf(false) }
-
-                                        val currentFx by rememberUpdatedState(fx)
-                                        val currentFxBaseDur by rememberUpdatedState(fxBaseDur)
-
-                                        val effFxStart = if (isDraggingFx || isResizingFx) fxDragStartMs else fx.startOffsetMs
-                                        val effFxDur = if (isResizingFx) fxDragDurMs else fxBaseDur
-                                        val fxStartXDp = (effFxStart / 1000f * pxPerSecond).dp
-                                        val fxWidthDp = (effFxDur / 1000f * pxPerSecond).coerceAtLeast(42f).dp
-                                        val fxTopOffsetDp = if (displayEffects.size > 1) (fxIdx * 13).dp else 0.dp
-
-                                        Surface(
-                                            shape = RoundedCornerShape(4.dp),
-                                            color = Color(fx.colorHex).copy(alpha = 0.92f),
-                                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.80f)),
-                                            modifier = Modifier
-                                                .offset(x = fxStartXDp, y = fxTopOffsetDp)
-                                                .width(fxWidthDp)
-                                                .height(stripHeightDp)
-                                                .testTag("timeline_effect_strip_${fx.id}")
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxSize(),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                // Left trim handle with sideways left arrow
-                                                Box(
-                                                    modifier = Modifier
-                                                        .width(14.dp)
-                                                        .fillMaxHeight()
-                                                        .background(Color.Black.copy(alpha = 0.28f))
-                                                        .pointerInput(clip.id, fx.id) {
-                                                            var originStart = 0L
-                                                            var originDur = 0L
-                                                            var accumLeft = 0f
-                                                            detectHorizontalDragGestures(
-                                                                onDragStart = {
-                                                                    originStart = currentFx.startOffsetMs
-                                                                    originDur = currentFxBaseDur
-                                                                    accumLeft = 0f
-                                                                    fxDragStartMs = originStart
-                                                                    fxDragDurMs = originDur
-                                                                    isResizingFx = true
-                                                                    currentOnSelectClip(currentClip.id)
-                                                                },
-                                                                onDragEnd = {
-                                                                    if (isResizingFx) {
-                                                                        currentOnMoveEffectWindow(currentClip.id, currentFx.id, fxDragStartMs, fxDragDurMs)
-                                                                    }
-                                                                    isResizingFx = false
-                                                                },
-                                                                onDragCancel = {
-                                                                    isResizingFx = false
-                                                                    fxDragStartMs = currentFx.startOffsetMs
-                                                                    fxDragDurMs = currentFxBaseDur
-                                                                },
-                                                                onHorizontalDrag = { change, dragAmount ->
-                                                                    change.consume()
-                                                                    val pxSec = currentPxPerSecond * density
-                                                                    accumLeft += (dragAmount / pxSec) * 1000f
-                                                                    val endMs = originStart + originDur
-                                                                    val newStart = (originStart + accumLeft.roundToLong()).coerceIn(0L, (endMs - 300L).coerceAtLeast(0L))
-                                                                    val newDur = (endMs - newStart).coerceAtLeast(300L)
-                                                                    fxDragStartMs = newStart
-                                                                    fxDragDurMs = newDur
-                                                                }
-                                                            )
-                                                        }
-                                                        .testTag("timeline_effect_left_handle_${fx.id}"),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                                        contentDescription = "Trim Effect Start",
-                                                        tint = Color.White,
-                                                        modifier = Modifier.size(10.dp)
-                                                    )
-                                                }
-
-                                                // Body: dragging moves the effect across the timeline
-                                                Row(
-                                                    modifier = Modifier
-                                                        .weight(1f)
-                                                        .fillMaxHeight()
-                                                        .pointerInput(clip.id, fx.id) {
-                                                            var originStart = 0L
-                                                            var accumMove = 0f
-                                                            detectHorizontalDragGestures(
-                                                                onDragStart = {
-                                                                    originStart = currentFx.startOffsetMs
-                                                                    accumMove = 0f
-                                                                    fxDragStartMs = originStart
-                                                                    isDraggingFx = true
-                                                                    currentOnSelectClip(currentClip.id)
-                                                                },
-                                                                onDragEnd = {
-                                                                    if (isDraggingFx && fxDragStartMs != currentFx.startOffsetMs) {
-                                                                        currentOnMoveEffectWindow(currentClip.id, currentFx.id, fxDragStartMs, currentFx.durationMs)
-                                                                    }
-                                                                    isDraggingFx = false
-                                                                },
-                                                                onDragCancel = {
-                                                                    isDraggingFx = false
-                                                                    fxDragStartMs = currentFx.startOffsetMs
-                                                                },
-                                                                onHorizontalDrag = { change, dragAmount ->
-                                                                    change.consume()
-                                                                    val pxSec = currentPxPerSecond * density
-                                                                    accumMove += (dragAmount / pxSec) * 1000f
-                                                                    val newStart = (originStart + accumMove.roundToLong()).coerceIn(0L, 600_000L)
-                                                                    fxDragStartMs = newStart
-                                                                }
-                                                            )
-                                                        }
-                                                        .clickable { onSelectClip(clip.id) }
-                                                        .padding(horizontal = 2.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.AutoFixHigh,
-                                                        contentDescription = null,
-                                                        tint = Color.White,
-                                                        modifier = Modifier.size(8.dp)
-                                                    )
-                                                    Text(
-                                                        text = fx.customName?.takeIf { it.isNotBlank() } ?: fx.effectiveName,
-                                                        color = Color.White,
-                                                        fontSize = 7.5.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        modifier = Modifier.weight(1f, fill = false)
-                                                    )
-                                                    Text(
-                                                        text = String.format(java.util.Locale.US, "%.1fs", effFxDur / 1000f),
-                                                        color = Color.White.copy(alpha = 0.90f),
-                                                        fontSize = 7.sp,
-                                                        maxLines = 1
-                                                    )
-                                                }
-
-                                                // Right trim handle with sideways right arrow
-                                                Box(
-                                                    modifier = Modifier
-                                                        .width(14.dp)
-                                                        .fillMaxHeight()
-                                                        .background(Color.Black.copy(alpha = 0.28f))
-                                                        .pointerInput(clip.id, fx.id) {
-                                                            var originStart = 0L
-                                                            var originDur = 0L
-                                                            var accumRight = 0f
-                                                            detectHorizontalDragGestures(
-                                                                onDragStart = {
-                                                                    originStart = currentFx.startOffsetMs
-                                                                    originDur = currentFxBaseDur
-                                                                    accumRight = 0f
-                                                                    fxDragStartMs = originStart
-                                                                    fxDragDurMs = originDur
-                                                                    isResizingFx = true
-                                                                    currentOnSelectClip(currentClip.id)
-                                                                },
-                                                                onDragEnd = {
-                                                                    if (isResizingFx) {
-                                                                        currentOnMoveEffectWindow(currentClip.id, currentFx.id, originStart, fxDragDurMs)
-                                                                    }
-                                                                    isResizingFx = false
-                                                                },
-                                                                onDragCancel = {
-                                                                    isResizingFx = false
-                                                                    fxDragDurMs = currentFxBaseDur
-                                                                },
-                                                                onHorizontalDrag = { change, dragAmount ->
-                                                                    change.consume()
-                                                                    val pxSec = currentPxPerSecond * density
-                                                                    accumRight += (dragAmount / pxSec) * 1000f
-                                                                    val newDur = (originDur + accumRight.roundToLong()).coerceAtLeast(300L)
-                                                                    fxDragDurMs = newDur
-                                                                }
-                                                            )
-                                                        }
-                                                        .testTag("timeline_effect_right_handle_${fx.id}"),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                                        contentDescription = "Trim Effect Duration",
-                                                        tint = Color.White,
-                                                        modifier = Modifier.size(10.dp)
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                            // Effects are shown exclusively inside the expandable layer effects panel (down arrow).
                         }
                     }
 
@@ -2179,9 +2218,11 @@ private fun TrackClipKeyframeOverlay(
     activeProperty: AnimatableProperty,
     pxPerSecond: Float,
     keyframeMarkers: List<Pair<AnimatableProperty, Long>>,
+    effectsElementsMarkers: List<Long>,
     beatMarkers: List<Long>,
     currentTimeMsFlow: StateFlow<Long>?,
     fallbackTimeMs: Long,
+    accentPrimary: Color,
     accentTertiary: Color,
     accentSecondary: Color,
     onSelectClip: (String?) -> Unit,
@@ -2189,7 +2230,7 @@ private fun TrackClipKeyframeOverlay(
     onSeek: (Long) -> Unit
 ) {
     val kfPlayheadState = remember { mutableLongStateOf(fallbackTimeMs) }
-    if (keyframeMarkers.isNotEmpty() && currentTimeMsFlow != null) {
+    if ((keyframeMarkers.isNotEmpty() || effectsElementsMarkers.isNotEmpty()) && currentTimeMsFlow != null) {
         LaunchedEffect(currentTimeMsFlow, clipId) {
             currentTimeMsFlow.collect { t ->
                 kfPlayheadState.longValue = t
@@ -2202,10 +2243,14 @@ private fun TrackClipKeyframeOverlay(
     Canvas(
         modifier = Modifier
             .fillMaxSize()
-            .pointerInput(clipId, clipStartTimeMs, keyframeMarkers, beatMarkers) {
+            .pointerInput(clipId, clipStartTimeMs, keyframeMarkers, effectsElementsMarkers, beatMarkers) {
                 detectTapGestures { tapOffset ->
                     val pxSec = pxPerSecond * density
                     val kfHit = keyframeMarkers.minByOrNull { (_, relMs) ->
+                        val x = (relMs / 1000f) * pxSec
+                        abs(tapOffset.x - x)
+                    }
+                    val fxElHit = effectsElementsMarkers.minByOrNull { relMs ->
                         val x = (relMs / 1000f) * pxSec
                         abs(tapOffset.x - x)
                     }
@@ -2214,12 +2259,17 @@ private fun TrackClipKeyframeOverlay(
                         abs(tapOffset.x - x)
                     }
                     val kfDist = kfHit?.let { abs(tapOffset.x - (it.second / 1000f) * pxSec) } ?: Float.MAX_VALUE
+                    val fxElDist = fxElHit?.let { abs(tapOffset.x - (it / 1000f) * pxSec) } ?: Float.MAX_VALUE
                     val beatDist = beatHit?.let { abs(tapOffset.x - (it / 1000f) * pxSec) } ?: Float.MAX_VALUE
                     val hitThreshold = 18.dp.toPx()
                     when {
-                        beatHit != null && beatDist <= hitThreshold && beatDist <= kfDist -> {
+                        beatHit != null && beatDist <= hitThreshold && beatDist <= kfDist && beatDist <= fxElDist -> {
                             onSelectClip(clipId)
                             onSeek(clipStartTimeMs + beatHit)
+                        }
+                        fxElHit != null && fxElDist <= hitThreshold && fxElDist <= kfDist -> {
+                            onSelectClip(clipId)
+                            onSeek(clipStartTimeMs + fxElHit)
                         }
                         kfHit != null && kfDist <= hitThreshold -> {
                             onSelectClip(clipId)
@@ -2252,6 +2302,27 @@ private fun TrackClipKeyframeOverlay(
                 close()
             }
             drawPath(flag, color = accentTertiary)
+        }
+        effectsElementsMarkers.forEach { relTimeMs ->
+            val cx = (relTimeMs / 1000f) * pxSec
+            val kfAbsTime = clipStartTimeMs + relTimeMs
+            val isAtPlayhead = abs(kfAbsTime - kfPlayheadMs) <= 160L
+            val fy = cy + r * 0.65f
+            val fr = 4.8.dp.toPx()
+            val diamondColor = if (isAtPlayhead) accentTertiary else accentPrimary
+            val path = Path().apply {
+                moveTo(cx, fy - fr)
+                lineTo(cx + fr, fy)
+                lineTo(cx, fy + fr)
+                lineTo(cx - fr, fy)
+                close()
+            }
+            drawPath(path, color = diamondColor)
+            drawPath(
+                path = path,
+                color = Color.Black.copy(alpha = 0.65f),
+                style = Stroke(width = 1.dp.toPx())
+            )
         }
         keyframeMarkers.forEach { (prop, relTimeMs) ->
             val cx = (relTimeMs / 1000f) * pxSec

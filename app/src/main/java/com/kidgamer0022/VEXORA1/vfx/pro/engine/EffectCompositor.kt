@@ -151,7 +151,7 @@ object EffectCompositor {
     ): EffectClipModulation {
         if (effects.isEmpty()) return EffectClipModulation()
 
-        val active = effects.filter { it.isEnabled && it.intensity > 0.01f && it.isActiveAt(clipLocalMs) }
+        val active = effects.filter { it.isEnabled && it.isActiveAt(clipLocalMs) && it.evaluateIntensityAt(clipLocalMs) > 0.01f }
         if (active.isEmpty()) return EffectClipModulation()
 
         val ref = scaleRef.coerceAtLeast(0.25f)
@@ -196,7 +196,8 @@ object EffectCompositor {
         var copyBackgroundSpec: CopyBackgroundModulationSpec? = null
         var colorMatrix: FloatArray? = null
 
-        for (effect in active) {
+        for (rawEffect in active) {
+            val effect = rawEffect.evaluateAt(clipLocalMs)
             val intensity = effect.intensity.coerceIn(0f, 1f)
             val rawSec = globalTimeMs / 1000f
             val effectiveSec = when (effect.playbackMode) {

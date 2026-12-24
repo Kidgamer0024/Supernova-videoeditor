@@ -483,6 +483,7 @@ class ProjectRepository(
             com.kidgamer0022.VEXORA1.vfx.pro.model.ClipType.CAMERA,
             com.kidgamer0022.VEXORA1.vfx.pro.model.ClipType.LIGHT,
             com.kidgamer0022.VEXORA1.vfx.pro.model.ClipType.COLOR_BG,
+            com.kidgamer0022.VEXORA1.vfx.pro.model.ClipType.GRADIENT,
             com.kidgamer0022.VEXORA1.vfx.pro.model.ClipType.BEAT_VISUALIZER -> TrackType.ELEMENT
             com.kidgamer0022.VEXORA1.vfx.pro.model.ClipType.NESTED_COMP -> {
                 if (mainHasOverlap) TrackType.OVERLAY else TrackType.MAIN_VIDEO
@@ -2436,7 +2437,7 @@ class ProjectRepository(
         effectId: String,
         startOffsetMs: Long,
         durationMs: Long?,
-        extendClipToFit: Boolean = true
+        extendClipToFit: Boolean = false
     ) {
         val cur = _currentProject.value
         val clip = cur.findClip(clipId) ?: return
@@ -2446,7 +2447,12 @@ class ProjectRepository(
         } else {
             startOffsetMs.coerceIn(0L, (baseClipDur - 200L).coerceAtLeast(0L))
         }
-        val clampedDuration = durationMs?.coerceIn(200L, 600_000L)
+        val maxAllowedDur = (baseClipDur - clampedStart).coerceAtLeast(200L)
+        val clampedDuration = if (extendClipToFit) {
+            durationMs?.coerceIn(200L, 600_000L)
+        } else {
+            durationMs?.coerceIn(200L, maxAllowedDur)
+        }
         val requiredClipDur = when {
             clampedDuration != null -> clampedStart + clampedDuration
             extendClipToFit && clampedStart + 1000L > baseClipDur -> clampedStart + 1000L

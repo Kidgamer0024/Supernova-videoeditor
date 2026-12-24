@@ -39,6 +39,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Check
@@ -625,6 +626,51 @@ fun DrawingCanvasStudio(
     Column(
         modifier = Modifier.fillMaxSize()
     ) {
+        // Pinned Header with always-visible Add button
+        Surface(
+            color = palette.surface,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Default.Brush, contentDescription = null, tint = palette.accentPrimary, modifier = Modifier.size(16.dp))
+                    Column {
+                        Text("Drawing Canvas", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text("${strokes.size} strokes", color = palette.textMuted, fontSize = 10.sp)
+                    }
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Button(
+                    onClick = { exportAndAddDrawing() },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.accentPrimary,
+                        contentColor = palette.onAccentPrimary
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .heightIn(min = 36.dp)
+                        .testTag("header_add_draw_button")
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Add", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+            }
+        }
+        androidx.compose.material3.HorizontalDivider(color = palette.divider, thickness = 1.dp)
+
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -633,18 +679,6 @@ fun DrawingCanvasStudio(
                 .padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(Icons.Default.Brush, contentDescription = null, tint = palette.accentPrimary, modifier = Modifier.size(16.dp))
-                    Text("Drawing Canvas", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                }
-                Text("${strokes.size} strokes", color = palette.textMuted, fontSize = 10.sp)
-            }
-
             DrawBoard(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -681,7 +715,7 @@ fun DrawingCanvasStudio(
                         .heightIn(min = 48.dp)
                         .testTag("confirm_inline_draw_button")
                 ) {
-                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Add Drawing Layer", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 }
@@ -713,9 +747,37 @@ fun DrawingCanvasStudio(
                             Icon(Icons.Default.AutoFixHigh, contentDescription = null, tint = palette.accentPrimary)
                             Text("Drawing Studio", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                         }
-                        IconButton(onClick = { showFullscreenCanvas = false }) {
-                            Icon(Icons.Default.Close, contentDescription = "Exit Fullscreen", tint = palette.textSecondary)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Button(
+                                onClick = {
+                                    if (strokes.isNotEmpty() || backdropMode == DrawBackdropMode.SOLID) {
+                                        showFullscreenCanvas = false
+                                    }
+                                    exportAndAddDrawing()
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = palette.accentPrimary,
+                                    contentColor = palette.onAccentPrimary
+                                ),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .heightIn(min = 36.dp)
+                                    .testTag("fullscreen_header_add_draw_button")
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Add", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
+                            IconButton(onClick = { showFullscreenCanvas = false }) {
+                                Icon(Icons.Default.Close, contentDescription = "Exit Fullscreen", tint = palette.textSecondary)
+                            }
                         }
+                    }
+
+                    if (!exportError.isNullOrBlank()) {
+                        Text(exportError!!, color = palette.danger, fontSize = 11.sp)
                     }
 
                     DrawBoard(
@@ -743,7 +805,9 @@ fun DrawingCanvasStudio(
                         }
                         Button(
                             onClick = {
-                                showFullscreenCanvas = false
+                                if (strokes.isNotEmpty() || backdropMode == DrawBackdropMode.SOLID) {
+                                    showFullscreenCanvas = false
+                                }
                                 exportAndAddDrawing()
                             },
                             colors = ButtonDefaults.buttonColors(
@@ -755,7 +819,7 @@ fun DrawingCanvasStudio(
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
                         ) {
-                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Add Drawing to Timeline", fontWeight = FontWeight.Bold)
                         }

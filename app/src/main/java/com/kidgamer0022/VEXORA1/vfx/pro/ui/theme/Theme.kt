@@ -18,6 +18,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.kidgamer0022.VEXORA1.vfx.pro.ui.components.resolveThemeFontFamily
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,6 +37,9 @@ object ThemeManager {
     private const val KEY_BUTTON_SCALE = "ui_button_scale"
     private const val KEY_BG_IMAGE_URI = "ui_bg_image_uri"
     private const val KEY_BG_SCRIM_ALPHA = "ui_bg_scrim_alpha"
+    private const val KEY_THEME_FONT = "ui_theme_font_key"
+    private const val KEY_CUSTOM_UI_STYLES = "custom_ui_styles_json"
+    private const val KEY_ACTIVE_CUSTOM_UI_STYLE_ID = "active_custom_ui_style_id"
 
     private val _currentTheme = MutableStateFlow(AppThemePreset.MONOCHROME)
     val currentTheme: StateFlow<AppThemePreset> = _currentTheme.asStateFlow()
@@ -45,6 +49,12 @@ object ThemeManager {
 
     private val _activeCustomThemeId = MutableStateFlow<String?>(null)
     val activeCustomThemeId: StateFlow<String?> = _activeCustomThemeId.asStateFlow()
+
+    private val _customUiStyles = MutableStateFlow<List<CustomUiStyleDefinition>>(emptyList())
+    val customUiStyles: StateFlow<List<CustomUiStyleDefinition>> = _customUiStyles.asStateFlow()
+
+    private val _activeCustomUiStyleId = MutableStateFlow<String?>(null)
+    val activeCustomUiStyleId: StateFlow<String?> = _activeCustomUiStyleId.asStateFlow()
 
     private val _activePalette = MutableStateFlow(paletteForPreset(AppThemePreset.MONOCHROME))
     val activePalette: StateFlow<StudioPalette> = _activePalette.asStateFlow()
@@ -88,13 +98,39 @@ object ThemeManager {
             }
         }
         val bgScrim = prefs.getFloat(KEY_BG_SCRIM_ALPHA, 0.72f).coerceIn(0.25f, 0.95f)
-        _uiConfig.value = StudioUiConfig(
-            uiStyle = uiStyle,
-            cornerRadiusDp = cornerDp,
-            buttonScale = btnScale,
-            backgroundImageUri = bgUri,
-            backgroundScrimAlpha = bgScrim
-        )
+        val savedFontKey = prefs.getString(KEY_THEME_FONT, "STYLE_DEFAULT") ?: "STYLE_DEFAULT"
+
+        _customUiStyles.value = decodeCustomUiStyles(prefs.getString(KEY_CUSTOM_UI_STYLES, null))
+        val savedCustomStyleId = prefs.getString(KEY_ACTIVE_CUSTOM_UI_STYLE_ID, null)
+        val activeCustomStyle = savedCustomStyleId?.let { id ->
+            _customUiStyles.value.firstOrNull { it.id == id }
+        }
+        _activeCustomUiStyleId.value = activeCustomStyle?.id
+
+        _uiConfig.value = if (activeCustomStyle != null) {
+            StudioUiConfig(
+                uiStyle = uiStyle,
+                cornerRadiusDp = activeCustomStyle.cornerRadiusDp.coerceIn(0f, 30f),
+                buttonScale = activeCustomStyle.buttonScale.coerceIn(0.8f, 1.35f),
+                backgroundImageUri = bgUri,
+                backgroundScrimAlpha = bgScrim,
+                fontKey = savedFontKey,
+                customUiStyleId = activeCustomStyle.id,
+                customUiStyleName = activeCustomStyle.name,
+                borderWidthDpOverride = activeCustomStyle.borderWidthDp.coerceIn(0.5f, 3.5f),
+                surfaceAlphaOverride = activeCustomStyle.surfaceAlpha.coerceIn(0.55f, 1f),
+                elevationDpOverride = activeCustomStyle.elevationDp.coerceIn(0f, 16f)
+            )
+        } else {
+            StudioUiConfig(
+                uiStyle = uiStyle,
+                cornerRadiusDp = cornerDp,
+                buttonScale = btnScale,
+                backgroundImageUri = bgUri,
+                backgroundScrimAlpha = bgScrim,
+                fontKey = savedFontKey
+            )
+        }
 
         recomputeActivePalette()
     }
@@ -113,7 +149,10 @@ object ThemeManager {
     fun selectCustomTheme(themeId: String, context: Context? = null): Boolean {
         val found = _customThemes.value.firstOrNull { it.id == themeId } ?: return false
         _activeCustomThemeId.value = found.id
+        val nextConfig = _uiConfig.value.copy(fontKey = found.fontKey.ifBlank { "STYLE_DEFAULT" })
+        _uiConfig.value = nextConfig
         recomputeActivePalette()
+        persistUiConfig(context, nextConfig)
         context?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             ?.edit()
             ?.putString(KEY_ACTIVE_CUSTOM_ID, found.id)
@@ -123,17 +162,96 @@ object ThemeManager {
 
     fun setUiStyle(style: StudioUiStyle, applyStyleDefaults: Boolean = true, context: Context? = null) {
         val current = _uiConfig.value
+        _activeCustomUiStyleId.value = null
         val next = if (applyStyleDefaults) {
             current.copy(
                 uiStyle = style,
                 cornerRadiusDp = style.recommendedCornerDp,
-                buttonScale = style.recommendedScale
+                buttonScale = style.recommendedScale,
+                customUiStyleId = null,
+                customUiStyleName = null,
+                borderWidthDpOverride = null,
+                surfaceAlphaOverride = null,
+                elevationDpOverride = null
             )
         } else {
-            current.copy(uiStyle = style)
+            current.copy(
+                uiStyle = style,
+                customUiStyleId = null,
+                customUiStyleName = null,
+                borderWidthDpOverride = null,
+                surfaceAlphaOverride = null,
+                elevationDpOverride = null
+            )
         }
         _uiConfig.value = next
         persistUiConfig(context, next)
+    }
+
+    fun setThemeFont(fontKey: String, context: Context? = null) {
+        val sanitized = fontKey.ifBlank { "STYLE_DEFAULT" }
+        val next = _uiConfig.value.copy(fontKey = sanitized)
+        _uiConfig.value = next
+        persistUiConfig(context, next)
+    }
+
+    fun saveCustomUiStyle(
+        style: CustomUiStyleDefinition,
+        applyImmediately: Boolean = true,
+        context: Context? = null
+    ) {
+        val sanitized = style.copy(
+            name = style.name.trim().ifBlank { "Custom Style ${_customUiStyles.value.size + 1}" },
+            cornerRadiusDp = style.cornerRadiusDp.coerceIn(0f, 30f),
+            borderWidthDp = style.borderWidthDp.coerceIn(0.5f, 3.5f),
+            buttonScale = style.buttonScale.coerceIn(0.8f, 1.35f),
+            surfaceAlpha = style.surfaceAlpha.coerceIn(0.55f, 1f),
+            elevationDp = style.elevationDp.coerceIn(0f, 16f),
+            fontKey = style.fontKey.ifBlank { "STYLE_DEFAULT" }
+        )
+        val updated = _customUiStyles.value.toMutableList().apply {
+            val idx = indexOfFirst { it.id == sanitized.id }
+            if (idx >= 0) set(idx, sanitized) else add(0, sanitized)
+        }
+        _customUiStyles.value = updated
+        context?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            ?.edit()
+            ?.putString(KEY_CUSTOM_UI_STYLES, encodeCustomUiStyles(updated))
+            ?.apply()
+        if (applyImmediately) {
+            selectCustomUiStyle(sanitized.id, context)
+        }
+    }
+
+    fun selectCustomUiStyle(styleId: String, context: Context? = null): Boolean {
+        val found = _customUiStyles.value.firstOrNull { it.id == styleId } ?: return false
+        _activeCustomUiStyleId.value = found.id
+        val next = _uiConfig.value.copy(
+            cornerRadiusDp = found.cornerRadiusDp.coerceIn(0f, 30f),
+            buttonScale = found.buttonScale.coerceIn(0.8f, 1.35f),
+            fontKey = found.fontKey.ifBlank { "STYLE_DEFAULT" },
+            customUiStyleId = found.id,
+            customUiStyleName = found.name,
+            borderWidthDpOverride = found.borderWidthDp.coerceIn(0.5f, 3.5f),
+            surfaceAlphaOverride = found.surfaceAlpha.coerceIn(0.55f, 1f),
+            elevationDpOverride = found.elevationDp.coerceIn(0f, 16f)
+        )
+        _uiConfig.value = next
+        persistUiConfig(context, next)
+        return true
+    }
+
+    fun deleteCustomUiStyle(styleId: String, context: Context? = null) {
+        val updated = _customUiStyles.value.filterNot { it.id == styleId }
+        _customUiStyles.value = updated
+        val wasActive = _activeCustomUiStyleId.value == styleId
+        context?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            ?.edit()
+            ?.putString(KEY_CUSTOM_UI_STYLES, encodeCustomUiStyles(updated))
+            ?.apply()
+        if (wasActive) {
+            setUiStyle(_uiConfig.value.uiStyle, applyStyleDefaults = true, context = context)
+        }
     }
 
     fun setCornerRadiusDp(radiusDp: Float, context: Context? = null) {
@@ -168,6 +286,7 @@ object ThemeManager {
     }
 
     fun resetUiConfig(context: Context? = null) {
+        _activeCustomUiStyleId.value = null
         val next = StudioUiConfig()
         _uiConfig.value = next
         persistUiConfig(context, next)
@@ -195,11 +314,17 @@ object ThemeManager {
             ?.putFloat(KEY_CORNER_RADIUS, config.cornerRadiusDp)
             ?.putFloat(KEY_BUTTON_SCALE, config.buttonScale)
             ?.putFloat(KEY_BG_SCRIM_ALPHA, config.backgroundScrimAlpha)
+            ?.putString(KEY_THEME_FONT, config.fontKey.ifBlank { "STYLE_DEFAULT" })
             ?.apply {
                 if (config.backgroundImageUri == null) {
                     remove(KEY_BG_IMAGE_URI)
                 } else {
                     putString(KEY_BG_IMAGE_URI, config.backgroundImageUri)
+                }
+                if (config.customUiStyleId == null) {
+                    remove(KEY_ACTIVE_CUSTOM_UI_STYLE_ID)
+                } else {
+                    putString(KEY_ACTIVE_CUSTOM_UI_STYLE_ID, config.customUiStyleId)
                 }
             }
             ?.apply()
@@ -211,7 +336,8 @@ object ThemeManager {
         context: Context? = null
     ) {
         val sanitized = theme.copy(
-            name = theme.name.trim().ifBlank { "Custom Theme ${_customThemes.value.size + 1}" }
+            name = theme.name.trim().ifBlank { "Custom Theme ${_customThemes.value.size + 1}" },
+            fontKey = theme.fontKey.ifBlank { "STYLE_DEFAULT" }
         )
         val updated = _customThemes.value.toMutableList().apply {
             val idx = indexOfFirst { it.id == sanitized.id }
@@ -220,6 +346,9 @@ object ThemeManager {
         _customThemes.value = updated
         if (applyImmediately) {
             _activeCustomThemeId.value = sanitized.id
+            val nextConfig = _uiConfig.value.copy(fontKey = sanitized.fontKey)
+            _uiConfig.value = nextConfig
+            persistUiConfig(context, nextConfig)
         }
         recomputeActivePalette()
         context?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -275,6 +404,7 @@ object ThemeManager {
                     put("accentPrimaryHex", item.accentPrimaryHex)
                     put("accentSecondaryHex", item.accentSecondaryHex)
                     put("accentTertiaryHex", item.accentTertiaryHex)
+                    put("fontKey", item.fontKey.ifBlank { "STYLE_DEFAULT" })
                 }
             )
         }
@@ -298,7 +428,52 @@ object ThemeManager {
                             surfaceHex = obj.optLong("surfaceHex", 0xFF141926),
                             accentPrimaryHex = obj.optLong("accentPrimaryHex", 0xFF00E5FF),
                             accentSecondaryHex = obj.optLong("accentSecondaryHex", 0xFFA855F7),
-                            accentTertiaryHex = obj.optLong("accentTertiaryHex", 0xFFFFB020)
+                            accentTertiaryHex = obj.optLong("accentTertiaryHex", 0xFFFFB020),
+                            fontKey = obj.optString("fontKey", "STYLE_DEFAULT").ifBlank { "STYLE_DEFAULT" }
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun encodeCustomUiStyles(list: List<CustomUiStyleDefinition>): String {
+        val array = JSONArray()
+        list.forEach { item ->
+            array.put(
+                JSONObject().apply {
+                    put("id", item.id)
+                    put("name", item.name)
+                    put("cornerRadiusDp", item.cornerRadiusDp.toDouble())
+                    put("borderWidthDp", item.borderWidthDp.toDouble())
+                    put("buttonScale", item.buttonScale.toDouble())
+                    put("surfaceAlpha", item.surfaceAlpha.toDouble())
+                    put("elevationDp", item.elevationDp.toDouble())
+                    put("fontKey", item.fontKey.ifBlank { "STYLE_DEFAULT" })
+                }
+            )
+        }
+        return array.toString()
+    }
+
+    private fun decodeCustomUiStyles(raw: String?): List<CustomUiStyleDefinition> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val array = JSONArray(raw)
+            buildList {
+                for (i in 0 until array.length()) {
+                    val obj = array.optJSONObject(i) ?: continue
+                    val id = obj.optString("id").takeIf { it.isNotBlank() } ?: continue
+                    add(
+                        CustomUiStyleDefinition(
+                            id = id,
+                            name = obj.optString("name", "Custom Style"),
+                            cornerRadiusDp = obj.optDouble("cornerRadiusDp", 14.0).toFloat().coerceIn(0f, 30f),
+                            borderWidthDp = obj.optDouble("borderWidthDp", 1.0).toFloat().coerceIn(0.5f, 3.5f),
+                            buttonScale = obj.optDouble("buttonScale", 1.0).toFloat().coerceIn(0.8f, 1.35f),
+                            surfaceAlpha = obj.optDouble("surfaceAlpha", 0.96).toFloat().coerceIn(0.55f, 1f),
+                            elevationDp = obj.optDouble("elevationDp", 2.0).toFloat().coerceIn(0f, 16f),
+                            fontKey = obj.optString("fontKey", "STYLE_DEFAULT").ifBlank { "STYLE_DEFAULT" }
                         )
                     )
                 }
@@ -355,9 +530,9 @@ fun MyApplicationTheme(
 ) {
     val basePalette = studioPaletteOverride ?: paletteForPreset(themePreset)
     val styleAlpha = if (uiConfig.backgroundImageUri != null) {
-        uiConfig.uiStyle.surfaceAlpha.coerceAtMost(0.74f)
+        uiConfig.effectiveSurfaceAlpha.coerceAtMost(0.74f)
     } else {
-        uiConfig.uiStyle.surfaceAlpha
+        uiConfig.effectiveSurfaceAlpha
     }
     val palette = if (styleAlpha < 0.99f) {
         basePalette.copy(
@@ -380,7 +555,7 @@ fun MyApplicationTheme(
         extraLarge = RoundedCornerShape((radius * 1.45f).coerceAtMost(36f).dp)
     )
 
-    val fontFamily = when {
+    val fontFamily = resolveThemeFontFamily(uiConfig.fontKey) ?: when {
         uiConfig.uiStyle.useMonospaceFont -> FontFamily.Monospace
         uiConfig.uiStyle.useSerifFont -> FontFamily.Serif
         else -> FontFamily.Default

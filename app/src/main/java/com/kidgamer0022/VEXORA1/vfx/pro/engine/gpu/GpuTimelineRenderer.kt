@@ -196,7 +196,7 @@ class GpuTimelineRenderer(
 
         for (layer in glLayers) {
             val clip = layer.clip
-            applyGlBlendMode(clip.blendMode, clip.type, clip.lightConfig)
+            applyGlBlendMode(clip.blendMode, clip.type, clip.evaluateLightAt(plan.timeMs) ?: clip.lightConfig)
 
             val t = layer.worldTransform
             val tx = t.positionX + layer.transitionOffsetXRatio * w
@@ -303,7 +303,7 @@ class GpuTimelineRenderer(
                     }
                 }
                 ClipType.LIGHT -> {
-                    val lc = clip.lightConfig ?: LightConfig()
+                    val lc = clip.evaluateLightAt(plan.timeMs) ?: LightConfig()
                     val rad = (lc.radius * 1.4f).coerceAtLeast(96f)
                     quadW = if (lc.type == LightType.AMBIENT) w / 2f else rad
                     quadH = if (lc.type == LightType.AMBIENT) h / 2f else rad
@@ -330,8 +330,13 @@ class GpuTimelineRenderer(
             Matrix.multiplyMM(tempMatrix, 0, viewMatrix, 0, modelMatrix, 0)
             Matrix.multiplyMM(mvpMatrix, 0, projMatrix, 0, tempMatrix, 0)
 
+            val evalLight = if (clip.type == ClipType.LIGHT) {
+                clip.evaluateLightAt(plan.timeMs) ?: LightConfig()
+            } else {
+                clip.lightConfig
+            }
             val argb = if (clip.type == ClipType.LIGHT) {
-                clip.lightConfig?.colorHex ?: clip.colorHex
+                evalLight?.colorHex ?: clip.colorHex
             } else {
                 clip.colorHex
             }
@@ -342,7 +347,7 @@ class GpuTimelineRenderer(
                 ((argb shr 24) and 0xFF) / 255f
             )
 
-            val lc = clip.lightConfig
+            val lc = evalLight
             val lightIdx = when (lc?.type) {
                 LightType.POINT -> 0
                 LightType.SPOTLIGHT -> 1

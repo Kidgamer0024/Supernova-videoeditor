@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -46,6 +47,7 @@ import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -177,7 +179,8 @@ enum class AddSidePanelTool {
     TEXT,
     DRAW,
     LIGHT_PICKER,
-    ANIM_BG
+    ANIM_BG,
+    GRADIENT
 }
 
 private enum class MediaFilterMode(val label: String) {
@@ -493,6 +496,8 @@ fun AddLayerDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .navigationBarsPadding()
+                .imePadding()
                 .clickable(
                     interactionSource = null,
                     indication = null,
@@ -506,7 +511,7 @@ fun AddLayerDialog(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 380.dp, max = if (inlineTool == AddSidePanelTool.DRAW) 590.dp else 500.dp)
+                    .heightIn(min = 340.dp, max = if (inlineTool == AddSidePanelTool.DRAW) 600.dp else 520.dp)
                     .clickable(interactionSource = null, indication = null, onClick = {})
                     .testTag("add_layer_sheet"),
                 shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
@@ -514,9 +519,7 @@ fun AddLayerDialog(
                 border = BorderStroke(1.dp, palette.border)
             ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     // LEFT MAIN PANEL (Top Tabs + Category Content)
                     Column(
@@ -639,6 +642,15 @@ fun AddLayerDialog(
                                         currentTimeMs = currentTimeMs,
                                         onAddAnimatedBgClip = { animClip ->
                                             onAddClip(animClip)
+                                            onDismiss()
+                                        }
+                                    )
+                                }
+                                AddSidePanelTool.GRADIENT -> {
+                                    GradientCreatorPane(
+                                        currentTimeMs = currentTimeMs,
+                                        onAddGradientClip = { gradClip ->
+                                            onAddClip(gradClip)
                                             onDismiss()
                                         }
                                     )
@@ -958,6 +970,20 @@ fun AddLayerDialog(
                                     AddSidePanelTool.NONE
                                 } else {
                                     AddSidePanelTool.ANIM_BG
+                                }
+                            }
+                        )
+                        RightRailActionButton(
+                            tag = "right_rail_gradient",
+                            icon = Icons.Default.Brush,
+                            label = "Gradient",
+                            isActive = inlineTool == AddSidePanelTool.GRADIENT,
+                            onClick = {
+                                editingLightConfig = null
+                                inlineTool = if (inlineTool == AddSidePanelTool.GRADIENT) {
+                                    AddSidePanelTool.NONE
+                                } else {
+                                    AddSidePanelTool.GRADIENT
                                 }
                             }
                         )

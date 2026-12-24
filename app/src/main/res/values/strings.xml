@@ -47,4 +47,8 @@
     <string name="workspace_pref_subtitle">Pick the editing layout that matches how you create. You can switch anytime from the top bar or Settings.</string>
     <string name="workspace_pref_continue">Continue</string>
     <string name="workspace_pref_recommended">Recommended</string>
+    <string name="export_notification_channel_name">Project Exports</string>
+    <string name="export_notification_channel_desc">Notifications when your video project finishes exporting</string>
+    <string name="export_notification_title">Your project is fully exported</string>
+    <string name="export_notification_body">%1$s • Saved to %2$s</string>
 </resources>

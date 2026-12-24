@@ -74,12 +74,30 @@ enum class StudioUiStyle(
 }
 
 @Immutable
+data class CustomUiStyleDefinition(
+    val id: String,
+    val name: String,
+    val cornerRadiusDp: Float = 14f,
+    val borderWidthDp: Float = 1f,
+    val buttonScale: Float = 1f,
+    val surfaceAlpha: Float = 0.96f,
+    val elevationDp: Float = 2f,
+    val fontKey: String = "STYLE_DEFAULT"
+)
+
+@Immutable
 data class StudioUiConfig(
     val uiStyle: StudioUiStyle = StudioUiStyle.OBSIDIAN_MINIMAL,
     val cornerRadiusDp: Float = 14f,
     val buttonScale: Float = 1f,
     val backgroundImageUri: String? = null,
-    val backgroundScrimAlpha: Float = 0.72f
+    val backgroundScrimAlpha: Float = 0.72f,
+    val fontKey: String = "STYLE_DEFAULT",
+    val customUiStyleId: String? = null,
+    val customUiStyleName: String? = null,
+    val borderWidthDpOverride: Float? = null,
+    val surfaceAlphaOverride: Float? = null,
+    val elevationDpOverride: Float? = null
 ) {
     val cardCornerDp: Dp get() = cornerRadiusDp.coerceIn(0f, 32f).dp
     val buttonCornerDp: Dp get() = (cornerRadiusDp * 0.85f).coerceIn(0f, 30f).dp
@@ -87,6 +105,11 @@ data class StudioUiConfig(
     val cardShape: Shape get() = RoundedCornerShape(cardCornerDp)
     val buttonShape: Shape get() = RoundedCornerShape(buttonCornerDp)
     val chipShape: Shape get() = RoundedCornerShape(chipCornerDp)
+
+    val effectiveBorderWidthDp: Float get() = (borderWidthDpOverride ?: uiStyle.borderWidthDp).coerceIn(0.5f, 3.5f)
+    val effectiveSurfaceAlpha: Float get() = (surfaceAlphaOverride ?: uiStyle.surfaceAlpha).coerceIn(0.55f, 1f)
+    val effectiveElevationDp: Float get() = (elevationDpOverride ?: uiStyle.elevationDp).coerceIn(0f, 16f)
+    val activeUiStyleDisplayName: String get() = customUiStyleName?.takeIf { it.isNotBlank() } ?: uiStyle.displayName
 
     fun scaledDp(baseDp: Float): Dp = (baseDp * buttonScale.coerceIn(0.8f, 1.35f)).dp
 }
@@ -100,7 +123,8 @@ data class CustomThemeDefinition(
     val surfaceHex: Long,
     val accentPrimaryHex: Long,
     val accentSecondaryHex: Long,
-    val accentTertiaryHex: Long
+    val accentTertiaryHex: Long,
+    val fontKey: String = "STYLE_DEFAULT"
 )
 
 @Immutable

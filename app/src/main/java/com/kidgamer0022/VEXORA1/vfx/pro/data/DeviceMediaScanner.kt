@@ -214,8 +214,10 @@ object DeviceMediaScanner {
                     treeCollected.forEach { item ->
                         val uriStr = item.uriString ?: item.id
                         val sizeBytes = item.uriString?.let { queryFileSizeBytes(context, Uri.parse(it)) } ?: 0L
-                        val isExported = item.folderName.equals("NovaCut", ignoreCase = true) ||
-                            uriStr.contains("/imported_media/")
+                        val isExported = item.folderName.equals("VEXORA", ignoreCase = true) ||
+                            item.folderName.equals("NovaCut", ignoreCase = true) ||
+                            uriStr.contains("/imported_media/") ||
+                            uriStr.contains("/giphy_media/")
                         tryAddMedia(
                             item = item,
                             rawNameForSig = item.title,
@@ -284,7 +286,9 @@ object DeviceMediaScanner {
                             MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
                             mediaId
                         ).toString()
-                        val isExported = folder.equals("NovaCut", ignoreCase = true) ||
+                        val isExported = folder.equals("VEXORA", ignoreCase = true) ||
+                            folder.equals("NovaCut", ignoreCase = true) ||
+                            relPath.contains("VEXORA", ignoreCase = true) ||
                             relPath.contains("NovaCut", ignoreCase = true)
                         val added = tryAddMedia(
                             item = DeviceMediaItem(
@@ -349,18 +353,25 @@ object DeviceMediaScanner {
                             MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
                             mediaId
                         ).toString()
-                        val isExported = folder.equals("NovaCut", ignoreCase = true) ||
+                        val isExported = folder.equals("VEXORA", ignoreCase = true) ||
+                            folder.equals("NovaCut", ignoreCase = true) ||
+                            relPath.contains("VEXORA", ignoreCase = true) ||
                             relPath.contains("NovaCut", ignoreCase = true)
+                        val isGifItem = mime.equals("image/gif", ignoreCase = true) ||
+                            title.endsWith(".gif", ignoreCase = true)
+                        val imgDurationMs = if (isGifItem) {
+                            readGifDurationMs(context, Uri.parse(contentUri))
+                        } else 5000L
                         val added = tryAddMedia(
                             item = DeviceMediaItem(
                                 id = "ms_img_$mediaId",
                                 title = title,
                                 uriString = contentUri,
                                 isVideo = false,
-                                durationMs = 5000L,
-                                mimeType = mime,
+                                durationMs = imgDurationMs,
+                                mimeType = if (isGifItem) "image/gif" else mime,
                                 isDeviceFile = true,
-                                folderName = folder
+                                folderName = if (isGifItem && folder == "Photos") "GIFs" else folder
                             ),
                             rawNameForSig = title,
                             sizeBytes = sizeBytes,
@@ -452,7 +463,8 @@ object DeviceMediaScanner {
                     treeAudio.forEach { item ->
                         val uriStr = item.uriString ?: item.id
                         val sizeBytes = item.uriString?.let { queryFileSizeBytes(context, Uri.parse(it)) } ?: 0L
-                        val isExported = item.folderName.equals("NovaCut", ignoreCase = true) ||
+                        val isExported = item.folderName.equals("VEXORA", ignoreCase = true) ||
+                            item.folderName.equals("NovaCut", ignoreCase = true) ||
                             uriStr.contains("/imported_media/")
                         tryAddAudio(
                             item = item,
@@ -524,7 +536,8 @@ object DeviceMediaScanner {
                             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                             audioId
                         ).toString()
-                        val isExported = relPath.contains("NovaCut", ignoreCase = true)
+                        val isExported = relPath.contains("VEXORA", ignoreCase = true) ||
+                            relPath.contains("NovaCut", ignoreCase = true)
                         val added = tryAddAudio(
                             item = DeviceAudioItem(
                                 id = "ms_aud_$audioId",
@@ -777,15 +790,31 @@ object DeviceMediaScanner {
             else -> "video"
         }
         val cleanTitle = title?.takeIf { it.isNotBlank() } ?: file.name
+        val extFromFile = file.extension.lowercase(Locale.US)
+        val extFromMime = MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType)?.lowercase(Locale.US)
+        val desiredExt = extFromFile.ifBlank { extFromMime.orEmpty() }
+        val exportName = if (desiredExt.isNotBlank() && !cleanTitle.lowercase(Locale.US).endsWith(".$desiredExt")) {
+            "$cleanTitle.$desiredExt"
+        } else {
+            cleanTitle
+        }
         if (kind == "audio") {
             persistPickedAudioUris(context, listOf(localUri), commitSync = true)
         } else {
             persistPickedMediaUris(context, listOf(localUri), commitSync = true)
+            // Optimistically update cachedMedia so imported GIFs/stickers show up immediately
+            val item = buildMediaItemFromUri(context, localUri)?.copy(title = cleanTitle)
+            if (item != null) {
+                val cur = _cachedMedia.value
+                if (cur.none { canonicalUriKey(it.uriString.orEmpty()) == canonicalUriKey(localUri.toString()) }) {
+                    _cachedMedia.value = listOf(item) + cur
+                }
+            }
         }
         exportUriToScopedMediaStore(
             context = context,
             sourceUri = localUri,
-            displayName = cleanTitle,
+            displayName = exportName,
             mimeType = mimeType,
             kind = kind
         )
@@ -813,14 +842,20 @@ object DeviceMediaScanner {
                 else -> MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
             }
             val relPath = when (kind) {
-                "audio" -> "${Environment.DIRECTORY_MUSIC}/NovaCut"
-                "image" -> "${Environment.DIRECTORY_PICTURES}/NovaCut"
-                else -> "${Environment.DIRECTORY_MOVIES}/NovaCut"
+                "audio" -> "${Environment.DIRECTORY_MUSIC}/VEXORA"
+                "image" -> "${Environment.DIRECTORY_PICTURES}/VEXORA"
+                else -> "${Environment.DIRECTORY_MOVIES}/VEXORA"
             }
-            val safeName = displayName
+            val mimeExt = MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType)
+                ?.lowercase(Locale.US)
+                ?.takeIf { it.isNotBlank() }
+            var safeName = displayName
                 .replace(Regex("[^a-zA-Z0-9._\\- ]"), "_")
                 .trim()
-                .ifBlank { "novacut_${System.currentTimeMillis()}" }
+                .ifBlank { "vexora_${System.currentTimeMillis()}" }
+            if (mimeExt != null && !safeName.lowercase(Locale.US).endsWith(".$mimeExt")) {
+                safeName = "$safeName.$mimeExt"
+            }
             val values = android.content.ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
                 put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
@@ -1158,7 +1193,7 @@ object DeviceMediaScanner {
             context.getExternalFilesDir(Environment.DIRECTORY_DCIM)
         ).forEach { base ->
             roots.add(base)
-            listOf("photos", "Photos", "videos", "Videos", "images", "Images", "media", "Media").forEach { sub ->
+            listOf("photos", "Photos", "videos", "Videos", "images", "Images", "media", "Media", "giphy_media", "stickers").forEach { sub ->
                 roots.add(File(base, sub))
             }
         }
@@ -1233,6 +1268,8 @@ object DeviceMediaScanner {
                 val isVid = ext in VIDEO_EXTENSIONS
                 val sizeBytes = file.length()
                 val isImportedOrExported = file.absolutePath.contains("/imported_media/") ||
+                    file.absolutePath.contains("/giphy_media/") ||
+                    file.parentFile?.name.equals("VEXORA", ignoreCase = true) ||
                     file.parentFile?.name.equals("NovaCut", ignoreCase = true)
                 val sig = signatureKey(if (isVid) "video" else "image", file.name, sizeBytes, isImportedOrExported)
                 if (sig != null && sig in seenSignatures) continue
@@ -1289,6 +1326,7 @@ object DeviceMediaScanner {
 
                 val sizeBytes = file.length()
                 val isImportedOrExported = file.absolutePath.contains("/imported_media/") ||
+                    file.parentFile?.name.equals("VEXORA", ignoreCase = true) ||
                     file.parentFile?.name.equals("NovaCut", ignoreCase = true)
                 val sig = signatureKey("audio", file.name, sizeBytes, isImportedOrExported)
                 if (sig != null && sig in seenSignatures) continue

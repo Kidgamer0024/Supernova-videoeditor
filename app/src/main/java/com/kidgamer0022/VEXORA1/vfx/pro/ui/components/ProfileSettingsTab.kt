@@ -605,7 +605,7 @@ fun StudioSettingsContent(
                     }
                     Column {
                         Text(
-                            text = "$activeThemeName • ${uiConfig.uiStyle.displayName}",
+                            text = "$activeThemeName • ${uiConfig.activeUiStyleDisplayName}",
                             color = palette.textPrimary,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp,
@@ -635,7 +635,7 @@ fun StudioSettingsContent(
             modifier = Modifier.fillMaxWidth()
         ) {
             StudioUiStyle.entries.forEach { style ->
-                val isStyleSel = uiConfig.uiStyle == style
+                val isStyleSel = uiConfig.customUiStyleId == null && uiConfig.uiStyle == style
                 Surface(
                     color = if (isStyleSel) palette.accentContainer else palette.surfaceVariant,
                     shape = uiConfig.chipShape,

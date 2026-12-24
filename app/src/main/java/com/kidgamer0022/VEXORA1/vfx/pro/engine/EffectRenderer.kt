@@ -1498,6 +1498,265 @@ object EffectRenderer {
                 }
             }
 
+            EffectKernel.CYBER_GRID_HORIZON -> {
+                val horizonY = -canvasH * (0.08f + (effect.paramB - 0.5f) * 0.22f)
+                val sunR = minOf(canvasW, canvasH) * 0.24f
+                // Glowing horizon sun
+                drawCircle(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            secondaryFxColor.copy(alpha = 0.85f * intensity),
+                            fxColor.copy(alpha = 0.72f * intensity),
+                            Color.Transparent
+                        ),
+                        startY = horizonY - sunR,
+                        endY = horizonY + sunR * 0.35f
+                    ),
+                    radius = sunR,
+                    center = Offset(0f, horizonY - sunR * 0.12f),
+                    blendMode = BlendMode.Screen
+                )
+                // Horizon glow bar
+                drawLine(
+                    color = fxColor.copy(alpha = 0.85f * intensity),
+                    start = Offset(-canvasW / 2f, horizonY),
+                    end = Offset(canvasW / 2f, horizonY),
+                    strokeWidth = 2.4.dp.toPx(),
+                    blendMode = BlendMode.Screen
+                )
+                // Scrolling horizontal perspective lines
+                val hLines = (6 + (detail * 8).toInt()).coerceIn(6, 14)
+                val drift = (timePhase * 0.45f) % 1f
+                for (i in 0 until hLines) {
+                    val t = ((i / hLines.toFloat()) + drift) % 1f
+                    val y = horizonY + (t * t) * (canvasH / 2f - horizonY)
+                    drawLine(
+                        color = fxColor.copy(alpha = (0.28f + 0.52f * t) * intensity),
+                        start = Offset(-canvasW / 2f, y),
+                        end = Offset(canvasW / 2f, y),
+                        strokeWidth = (0.9f + t * 1.4f).dp.toPx(),
+                        blendMode = BlendMode.Screen
+                    )
+                }
+                // Perspective vertical rays
+                val vLines = (8 + (detail * 8).toInt()).coerceIn(8, 16)
+                for (i in -vLines / 2..vLines / 2) {
+                    val topX = i * (canvasW * 0.035f)
+                    val botX = i * (canvasW * 0.16f)
+                    drawLine(
+                        color = secondaryFxColor.copy(alpha = 0.46f * intensity),
+                        start = Offset(topX, horizonY),
+                        end = Offset(botX, canvasH / 2f),
+                        strokeWidth = 1.2.dp.toPx(),
+                        blendMode = BlendMode.Screen
+                    )
+                }
+            }
+
+            EffectKernel.FIREFLY_DRIFT -> {
+                val count = (14 + (detail * 24).toInt()).coerceIn(12, 38)
+                for (i in 0 until count) {
+                    val seed = i * 2.13f
+                    val fx = sin(timePhase * (0.35f + (i % 4) * 0.12f) + seed) * canvasW * 0.44f
+                    val fy = cos(timePhase * (0.28f + (i % 3) * 0.14f) + seed * 1.7f) * canvasH * 0.42f
+                    val pulse = 0.35f + 0.65f * kotlin.math.abs(sin(timePhase * 1.9f + seed * 2.3f))
+                    val col = if (i % 3 == 0) secondaryFxColor else fxColor
+                    val glowR = (8f + (i % 5) * 4.5f).dp.toPx() * (0.7f + softness * 0.6f)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.85f * pulse * intensity),
+                                col.copy(alpha = 0.55f * pulse * intensity),
+                                Color.Transparent
+                            ),
+                            center = Offset(fx, fy),
+                            radius = glowR
+                        ),
+                        radius = glowR,
+                        center = Offset(fx, fy),
+                        blendMode = BlendMode.Screen
+                    )
+                }
+            }
+
+            EffectKernel.PRISM_CAUSTICS -> {
+                val ribbons = (5 + (detail * 5).toInt()).coerceIn(5, 10)
+                for (i in 0 until ribbons) {
+                    val p = Path()
+                    val baseY = -canvasH * 0.42f + (i.toFloat() / (ribbons - 1)) * canvasH * 0.84f
+                    val steps = 16
+                    for (s in 0..steps) {
+                        val frac = s / steps.toFloat()
+                        val x = -canvasW * 0.54f + frac * canvasW * 1.08f
+                        val wave = sin(frac * 6.5f + timePhase * 1.2f + i * 0.9f) * canvasH * (0.05f + softness * 0.06f) +
+                            cos(frac * 11f - timePhase * 0.8f + i * 1.4f) * canvasH * 0.025f
+                        if (s == 0) p.moveTo(x, baseY + wave) else p.lineTo(x, baseY + wave)
+                    }
+                    val col = if (i % 2 == 0) fxColor else secondaryFxColor
+                    drawPath(
+                        path = p,
+                        color = col.copy(alpha = (0.28f + 0.22f * kotlin.math.abs(sin(timePhase + i))) * intensity),
+                        style = Stroke(width = (3f + softness * 6f).dp.toPx(), cap = StrokeCap.Round),
+                        blendMode = BlendMode.Screen
+                    )
+                }
+            }
+
+            EffectKernel.SOLAR_FLARE_ORB -> {
+                val baseR = minOf(canvasW, canvasH) * (0.20f + detail * 0.16f)
+                val breath = 1f + sin(timePhase * 1.6f) * 0.07f
+                val orbR = baseR * breath
+                // Outer corona
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.85f * intensity),
+                            secondaryFxColor.copy(alpha = 0.65f * intensity),
+                            fxColor.copy(alpha = 0.34f * intensity),
+                            Color.Transparent
+                        ),
+                        center = Offset.Zero,
+                        radius = orbR * 2.15f
+                    ),
+                    radius = orbR * 2.15f,
+                    center = Offset.Zero,
+                    blendMode = BlendMode.Screen
+                )
+                // Rotating flare rays
+                val rayCount = (8 + (effect.paramB * 10).toInt()).coerceIn(6, 18)
+                for (i in 0 until rayCount) {
+                    val angle = timePhase * 0.45f + i * (2f * PI.toFloat() / rayCount)
+                    val len = orbR * (1.25f + 0.55f * kotlin.math.abs(sin(timePhase * 1.5f + i * 1.3f)))
+                    drawLine(
+                        color = (if (i % 2 == 0) secondaryFxColor else fxColor).copy(alpha = 0.34f * intensity),
+                        start = Offset(cos(angle) * orbR * 0.4f, sin(angle) * orbR * 0.4f),
+                        end = Offset(cos(angle) * len, sin(angle) * len),
+                        strokeWidth = (2.5f + softness * 4f).dp.toPx(),
+                        cap = StrokeCap.Round,
+                        blendMode = BlendMode.Screen
+                    )
+                }
+            }
+
+            EffectKernel.NEON_MATRIX_RAIN -> {
+                val cols = (12 + (detail * 18).toInt()).coerceIn(10, 30)
+                val colW = canvasW / cols.toFloat()
+                val trailH = canvasH * (0.20f + effect.paramB * 0.30f)
+                for (c in 0 until cols) {
+                    val speedMult = 0.6f + (c % 5) * 0.22f
+                    val progress = ((timePhase * 0.38f * speedMult + c * 0.37f) % 1.35f) - 0.15f
+                    val headY = -canvasH / 2f + progress * canvasH
+                    val x = -canvasW / 2f + c * colW + colW * 0.5f
+                    val col = if (c % 3 == 0) secondaryFxColor else fxColor
+                    drawLine(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(Color.Transparent, col.copy(alpha = 0.72f * intensity), Color.White.copy(alpha = 0.9f * intensity)),
+                            startY = headY - trailH,
+                            endY = headY
+                        ),
+                        start = Offset(x, headY - trailH),
+                        end = Offset(x, headY),
+                        strokeWidth = (1.6f + softness * 2f).dp.toPx(),
+                        cap = StrokeCap.Round,
+                        blendMode = BlendMode.Screen
+                    )
+                }
+            }
+
+            EffectKernel.SILK_WAVES -> {
+                val layers = (4 + (detail * 4).toInt()).coerceIn(4, 8)
+                for (i in 0 until layers) {
+                    val fracY = (i / (layers - 1f))
+                    val yCenter = -canvasH * 0.34f + fracY * canvasH * 0.68f
+                    val amp = canvasH * (0.07f + effect.paramB * 0.09f)
+                    val path = Path().apply {
+                        moveTo(-canvasW * 0.56f, canvasH * 0.58f)
+                        lineTo(-canvasW * 0.56f, yCenter)
+                        cubicTo(
+                            -canvasW * 0.20f, yCenter + sin(timePhase + i * 1.1f) * amp,
+                            canvasW * 0.20f, yCenter - cos(timePhase * 0.85f + i * 1.3f) * amp,
+                            canvasW * 0.56f, yCenter + sin(timePhase * 0.7f + i * 0.8f) * amp * 0.6f
+                        )
+                        lineTo(canvasW * 0.56f, canvasH * 0.58f)
+                        close()
+                    }
+                    val colA = if (i % 2 == 0) fxColor else secondaryFxColor
+                    val colB = if (i % 2 == 0) secondaryFxColor else fxColor
+                    drawPath(
+                        path = path,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                colA.copy(alpha = (0.34f * intensity).coerceIn(0f, 0.7f)),
+                                colB.copy(alpha = (0.08f * intensity).coerceIn(0f, 0.4f))
+                            ),
+                            startY = yCenter - amp,
+                            endY = canvasH * 0.56f
+                        ),
+                        blendMode = BlendMode.Screen
+                    )
+                }
+            }
+
+            EffectKernel.HEX_HIVE_PULSE -> {
+                val hexR = (16f + (1f - detail) * 26f).dp.toPx().coerceAtLeast(12f)
+                val dx = hexR * 1.732f
+                val dy = hexR * 1.5f
+                val cols = ((canvasW / dx).toInt() + 3).coerceAtMost(16)
+                val rows = ((canvasH / dy).toInt() + 3).coerceAtMost(14)
+                val startX = -canvasW / 2f - dx
+                val startY = -canvasH / 2f - dy
+                for (r in 0 until rows) {
+                    val rowShift = if (r % 2 == 1) dx * 0.5f else 0f
+                    for (c in 0 until cols) {
+                        val cx = startX + c * dx + rowShift
+                        val cy = startY + r * dy
+                        val dist = kotlin.math.hypot(cx, cy) / (maxOf(canvasW, canvasH) * 0.55f).coerceAtLeast(1f)
+                        val wave = 0.25f + 0.75f * kotlin.math.abs(sin(timePhase * 1.6f - dist * (3.5f + effect.paramB * 3f)))
+                        val hexPath = Path()
+                        for (k in 0 until 6) {
+                            val a = (PI / 3.0 * k + PI / 6.0)
+                            val px = cx + (hexR * 0.88f * cos(a)).toFloat()
+                            val py = cy + (hexR * 0.88f * sin(a)).toFloat()
+                            if (k == 0) hexPath.moveTo(px, py) else hexPath.lineTo(px, py)
+                        }
+                        hexPath.close()
+                        val col = if ((r + c) % 2 == 0) fxColor else secondaryFxColor
+                        drawPath(
+                            path = hexPath,
+                            color = col.copy(alpha = (wave * 0.42f * intensity).coerceIn(0f, 0.85f)),
+                            style = Stroke(width = 1.2.dp.toPx()),
+                            blendMode = BlendMode.Screen
+                        )
+                    }
+                }
+            }
+
+            EffectKernel.CONFETTI_BOKEH -> {
+                val count = (10 + (detail * 16).toInt()).coerceIn(8, 26)
+                val baseR = minOf(canvasW, canvasH) * (0.08f + effect.paramB * 0.14f)
+                for (i in 0 until count) {
+                    val seed = i * 1.87f
+                    val bx = sin(timePhase * (0.25f + (i % 4) * 0.08f) + seed) * canvasW * 0.45f
+                    val by = cos(timePhase * (0.22f + (i % 3) * 0.09f) + seed * 1.4f) * canvasH * 0.43f
+                    val r = baseR * (0.55f + (i % 4) * 0.28f)
+                    val col = if (i % 2 == 0) fxColor else secondaryFxColor
+                    val alpha = (0.16f + 0.18f * kotlin.math.abs(sin(timePhase * 0.9f + seed))) * intensity
+                    drawCircle(
+                        color = col.copy(alpha = alpha.coerceIn(0f, 0.65f)),
+                        radius = r,
+                        center = Offset(bx, by),
+                        blendMode = BlendMode.Screen
+                    )
+                    drawCircle(
+                        color = Color.White.copy(alpha = (alpha * 0.45f).coerceIn(0f, 0.4f)),
+                        radius = r,
+                        center = Offset(bx, by),
+                        style = Stroke(width = 1.1.dp.toPx()),
+                        blendMode = BlendMode.Screen
+                    )
+                }
+            }
+
             EffectKernel.HOLOGRAM_SCAN -> {
                 val bandCount = (7 + (detail * 10).toInt()).coerceIn(6, 17)
                 val barThick = (1.5f + softness * 4.5f).dp.toPx()

@@ -324,7 +324,10 @@ fun LightStudioEditDialog(
     initialConfig: LightConfig,
     initialBlendMode: ClipBlendMode,
     onConfirm: (LightConfig, ClipBlendMode) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    elementParamKeyframes: Map<String, List<com.kidgamer0022.VEXORA1.vfx.pro.model.Keyframe>> = emptyMap(),
+    clipLocalMs: Long = 0L,
+    onToggleParamKeyframe: ((String, Float) -> Unit)? = null
 ) {
     Dialog(
         onDismissRequest = onDismiss,
@@ -351,7 +354,10 @@ fun LightStudioEditDialog(
                     initialConfig = initialConfig,
                     initialBlendMode = initialBlendMode,
                     onBack = onDismiss,
-                    onConfirm = onConfirm
+                    onConfirm = onConfirm,
+                    elementParamKeyframes = elementParamKeyframes,
+                    clipLocalMs = clipLocalMs,
+                    onToggleParamKeyframe = onToggleParamKeyframe
                 )
             }
         }
@@ -364,7 +370,10 @@ fun LightStudioEditPane(
     initialBlendMode: ClipBlendMode,
     onBack: () -> Unit,
     onConfirm: (LightConfig, ClipBlendMode) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    elementParamKeyframes: Map<String, List<com.kidgamer0022.VEXORA1.vfx.pro.model.Keyframe>> = emptyMap(),
+    clipLocalMs: Long = 0L,
+    onToggleParamKeyframe: ((String, Float) -> Unit)? = null
 ) {
     val palette = studioPalette()
     var config by remember(initialConfig) { mutableStateOf(initialConfig) }
@@ -679,6 +688,9 @@ fun LightStudioEditPane(
                             value = config.intensity,
                             range = 0.05f..2.0f,
                             display = "${(config.intensity * 100f).roundToInt()}%",
+                            hasKeyframe = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.hasKeyframeAt(elementParamKeyframes, "light_intensity", clipLocalMs),
+                            onToggleKeyframe = onToggleParamKeyframe?.let { fn -> { fn("light_intensity", config.intensity) } },
+                            kfTestTag = "light_kf_intensity",
                             onValueChange = { config = config.copy(intensity = it) }
                         )
                         StudioLightSliderRow(
@@ -687,6 +699,9 @@ fun LightStudioEditPane(
                             value = config.rays,
                             range = 0f..1.5f,
                             display = "${(config.rays * 100f).roundToInt()}%",
+                            hasKeyframe = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.hasKeyframeAt(elementParamKeyframes, "light_rays", clipLocalMs),
+                            onToggleKeyframe = onToggleParamKeyframe?.let { fn -> { fn("light_rays", config.rays) } },
+                            kfTestTag = "light_kf_rays",
                             onValueChange = { config = config.copy(rays = it) }
                         )
                         StudioLightSliderRow(
@@ -695,6 +710,9 @@ fun LightStudioEditPane(
                             value = config.glowAmount,
                             range = 0f..1.5f,
                             display = "${(config.glowAmount * 100f).roundToInt()}%",
+                            hasKeyframe = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.hasKeyframeAt(elementParamKeyframes, "light_glow", clipLocalMs),
+                            onToggleKeyframe = onToggleParamKeyframe?.let { fn -> { fn("light_glow", config.glowAmount) } },
+                            kfTestTag = "light_kf_glow",
                             onValueChange = { config = config.copy(glowAmount = it) }
                         )
                         StudioLightSliderRow(
@@ -703,6 +721,9 @@ fun LightStudioEditPane(
                             value = config.radius,
                             range = 40f..480f,
                             display = "${((config.radius / 460f) * 100f).roundToInt().coerceIn(5, 100)}%",
+                            hasKeyframe = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.hasKeyframeAt(elementParamKeyframes, "light_radius", clipLocalMs),
+                            onToggleKeyframe = onToggleParamKeyframe?.let { fn -> { fn("light_radius", config.radius) } },
+                            kfTestTag = "light_kf_radius",
                             onValueChange = { config = config.copy(radius = it) }
                         )
                         StudioLightSliderRow(
@@ -711,6 +732,9 @@ fun LightStudioEditPane(
                             value = config.falloff,
                             range = 0.05f..1.0f,
                             display = "${(config.falloff * 100f).roundToInt()}%",
+                            hasKeyframe = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.hasKeyframeAt(elementParamKeyframes, "light_falloff", clipLocalMs),
+                            onToggleKeyframe = onToggleParamKeyframe?.let { fn -> { fn("light_falloff", config.falloff) } },
+                            kfTestTag = "light_kf_falloff",
                             onValueChange = { config = config.copy(falloff = it, feather = it) }
                         )
                     } else {
@@ -720,6 +744,9 @@ fun LightStudioEditPane(
                             value = config.angleDegrees,
                             range = 0f..360f,
                             display = "${config.angleDegrees.roundToInt()}°",
+                            hasKeyframe = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.hasKeyframeAt(elementParamKeyframes, "light_angle", clipLocalMs),
+                            onToggleKeyframe = onToggleParamKeyframe?.let { fn -> { fn("light_angle", config.angleDegrees) } },
+                            kfTestTag = "light_kf_angle",
                             onValueChange = { config = config.copy(angleDegrees = it) }
                         )
                         StudioLightSliderRow(
@@ -728,6 +755,9 @@ fun LightStudioEditPane(
                             value = config.coneSpreadDegrees,
                             range = 10f..120f,
                             display = "${config.coneSpreadDegrees.roundToInt()}°",
+                            hasKeyframe = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.hasKeyframeAt(elementParamKeyframes, "light_spread", clipLocalMs),
+                            onToggleKeyframe = onToggleParamKeyframe?.let { fn -> { fn("light_spread", config.coneSpreadDegrees) } },
+                            kfTestTag = "light_kf_spread",
                             onValueChange = { config = config.copy(coneSpreadDegrees = it) }
                         )
                         Row(
@@ -1334,16 +1364,45 @@ private fun StudioLightSliderRow(
     value: Float,
     range: ClosedFloatingPointRange<Float>,
     display: String,
+    hasKeyframe: Boolean = false,
+    onToggleKeyframe: (() -> Unit)? = null,
+    kfTestTag: String? = null,
     onValueChange: (Float) -> Unit
 ) {
+    val palette = studioPalette()
     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Icon(icon, contentDescription = null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(12.dp))
-            Text(label, color = Color.White.copy(alpha = 0.9f), fontSize = 10.sp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(icon, contentDescription = null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(12.dp))
+                Text(label, color = Color.White.copy(alpha = 0.9f), fontSize = 10.sp)
+            }
+            if (onToggleKeyframe != null) {
+                Surface(
+                    shape = RoundedCornerShape(5.dp),
+                    color = if (hasKeyframe) palette.accentTertiary.copy(alpha = 0.25f) else Color(0xFF1A1D24),
+                    border = BorderStroke(1.dp, if (hasKeyframe) palette.accentTertiary else Color(0xFF2D323D)),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(5.dp))
+                        .clickable { onToggleKeyframe() }
+                        .let { m -> if (kfTestTag != null) m.testTag(kfTestTag) else m }
+                ) {
+                    Text(
+                        text = "◆",
+                        color = if (hasKeyframe) palette.accentTertiary else Color.White.copy(alpha = 0.5f),
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                    )
+                }
+            }
         }
         Row(
             modifier = Modifier

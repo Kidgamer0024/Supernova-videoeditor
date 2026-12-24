@@ -131,7 +131,10 @@ fun AdjustmentLayerAdvancedDialogContent(
     onUpdateColorHex: (Long) -> Unit,
     onOpenFullColorGrading: () -> Unit,
     onOpenEffectsLibrary: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    clipLocalMs: Long = 0L,
+    onToggleEffectOptionKeyframe: ((String, String) -> Unit)? = null,
+    onToggleAllEffectKeyframes: ((String) -> Unit)? = null
 ) {
     val palette = studioPalette()
     val cg = clip.colorGrading
@@ -294,7 +297,7 @@ fun AdjustmentLayerAdvancedDialogContent(
                                     onUpdateColorGrading(cg.copy(lutIntensity = it))
                                 }
                             }
-                            AdjSliderRow("Strength", currentOpacity, 0f..1f, "${(currentOpacity * 100).toInt()}%", onUpdateOpacity)
+                            AdjSliderRow("Strength", currentOpacity, 0f..1f, "${(currentOpacity * 100).toInt()}%", onValueChange = onUpdateOpacity)
                             HorizontalDivider(color = palette.divider)
                             Text("Primary Tone & Clarity", color = palette.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                             AdjSliderRow("Exposure", cg.exposure, -2f..2f, String.format(Locale.US, "%+.2f", cg.exposure)) {
@@ -539,6 +542,28 @@ fun AdjustmentLayerAdvancedDialogContent(
                                                         checkedTrackColor = palette.accentPrimary
                                                     )
                                                 )
+                                                if (onToggleAllEffectKeyframes != null) {
+                                                    val hasAllAtHead = fx.hasKeyframeAt(clipLocalMs)
+                                                    val kfCount = fx.allKeyframeTimesMs().size
+                                                    Surface(
+                                                        shape = RoundedCornerShape(8.dp),
+                                                        color = if (hasAllAtHead) palette.accentTertiary.copy(alpha = 0.22f) else palette.cardBg,
+                                                        border = BorderStroke(1.dp, if (hasAllAtHead) palette.accentTertiary else palette.border),
+                                                        modifier = Modifier
+                                                            .minimumInteractiveComponentSize()
+                                                            .clip(RoundedCornerShape(8.dp))
+                                                            .clickable { onToggleAllEffectKeyframes(fx.id) }
+                                                            .testTag("adj_fx_kf_all_${fx.id}")
+                                                    ) {
+                                                        Text(
+                                                            text = if (kfCount > 0) "◆ All ($kfCount)" else "◆ All",
+                                                            color = if (hasAllAtHead) palette.accentTertiary else palette.textPrimary,
+                                                            fontSize = 9.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                                                        )
+                                                    }
+                                                }
                                                 IconButton(
                                                     onClick = { onUpdateEffects(clip.effects.filterNot { it.id == fx.id }) }
                                                 ) {
@@ -546,17 +571,61 @@ fun AdjustmentLayerAdvancedDialogContent(
                                                 }
                                             }
                                             if (fx.isEnabled) {
-                                                AdjSliderRow("Intensity", fx.intensity, 0f..1.5f, "${(fx.intensity * 100).toInt()}%") { v ->
-                                                    onUpdateEffects(clip.effects.map { if (it.id == fx.id) it.copy(intensity = v) else it })
+                                                val evalFx = fx.evaluateAt(clipLocalMs)
+                                                AdjSliderRow(
+                                                    label = "Intensity",
+                                                    value = evalFx.intensity,
+                                                    range = 0f..1.5f,
+                                                    display = "${(evalFx.intensity * 100).toInt()}%",
+                                                    hasKeyframe = fx.hasParamKeyframeAt(VideoEffect.KEY_INTENSITY, clipLocalMs),
+                                                    onToggleKeyframe = onToggleEffectOptionKeyframe?.let { fn -> { fn(fx.id, VideoEffect.KEY_INTENSITY) } },
+                                                    kfTestTag = "adj_fx_kf_intensity_${fx.id}"
+                                                ) { v ->
+                                                    onUpdateEffects(clip.effects.map { if (it.id == fx.id) evalFx.copy(intensity = v) else it })
                                                 }
-                                                AdjSliderRow("Speed", fx.speed, 0.1f..3.0f, String.format(Locale.US, "%.1fx", fx.speed)) { v ->
-                                                    onUpdateEffects(clip.effects.map { if (it.id == fx.id) it.copy(speed = v) else it })
+                                                AdjSliderRow(
+                                                    label = "Speed",
+                                                    value = evalFx.speed,
+                                                    range = 0.1f..3.0f,
+                                                    display = String.format(Locale.US, "%.1fx", evalFx.speed),
+                                                    hasKeyframe = fx.hasParamKeyframeAt(VideoEffect.KEY_SPEED, clipLocalMs),
+                                                    onToggleKeyframe = onToggleEffectOptionKeyframe?.let { fn -> { fn(fx.id, VideoEffect.KEY_SPEED) } },
+                                                    kfTestTag = "adj_fx_kf_speed_${fx.id}"
+                                                ) { v ->
+                                                    onUpdateEffects(clip.effects.map { if (it.id == fx.id) evalFx.copy(speed = v) else it })
                                                 }
-                                                AdjSliderRow(fx.paramALabel.take(8), fx.paramA, 0f..1f, "${(fx.paramA * 100).toInt()}%") { v ->
-                                                    onUpdateEffects(clip.effects.map { if (it.id == fx.id) it.copy(paramA = v) else it })
+                                                AdjSliderRow(
+                                                    label = fx.paramALabel.take(8),
+                                                    value = evalFx.paramA,
+                                                    range = 0f..1f,
+                                                    display = "${(evalFx.paramA * 100).toInt()}%",
+                                                    hasKeyframe = fx.hasParamKeyframeAt(VideoEffect.KEY_PARAM_A, clipLocalMs),
+                                                    onToggleKeyframe = onToggleEffectOptionKeyframe?.let { fn -> { fn(fx.id, VideoEffect.KEY_PARAM_A) } },
+                                                    kfTestTag = "adj_fx_kf_paramA_${fx.id}"
+                                                ) { v ->
+                                                    onUpdateEffects(clip.effects.map { if (it.id == fx.id) evalFx.copy(paramA = v) else it })
                                                 }
-                                                AdjSliderRow(fx.paramBLabel.take(8), fx.paramB, 0f..1f, "${(fx.paramB * 100).toInt()}%") { v ->
-                                                    onUpdateEffects(clip.effects.map { if (it.id == fx.id) it.copy(paramB = v) else it })
+                                                AdjSliderRow(
+                                                    label = fx.paramBLabel.take(8),
+                                                    value = evalFx.paramB,
+                                                    range = 0f..1f,
+                                                    display = "${(evalFx.paramB * 100).toInt()}%",
+                                                    hasKeyframe = fx.hasParamKeyframeAt(VideoEffect.KEY_PARAM_B, clipLocalMs),
+                                                    onToggleKeyframe = onToggleEffectOptionKeyframe?.let { fn -> { fn(fx.id, VideoEffect.KEY_PARAM_B) } },
+                                                    kfTestTag = "adj_fx_kf_paramB_${fx.id}"
+                                                ) { v ->
+                                                    onUpdateEffects(clip.effects.map { if (it.id == fx.id) evalFx.copy(paramB = v) else it })
+                                                }
+                                                AdjSliderRow(
+                                                    label = fx.paramCLabel.take(8),
+                                                    value = evalFx.paramC,
+                                                    range = 0f..1f,
+                                                    display = "${(evalFx.paramC * 100).toInt()}%",
+                                                    hasKeyframe = fx.hasParamKeyframeAt(VideoEffect.KEY_PARAM_C, clipLocalMs),
+                                                    onToggleKeyframe = onToggleEffectOptionKeyframe?.let { fn -> { fn(fx.id, VideoEffect.KEY_PARAM_C) } },
+                                                    kfTestTag = "adj_fx_kf_paramC_${fx.id}"
+                                                ) { v ->
+                                                    onUpdateEffects(clip.effects.map { if (it.id == fx.id) evalFx.copy(paramC = v) else it })
                                                 }
                                             }
                                         }
@@ -567,7 +636,7 @@ fun AdjustmentLayerAdvancedDialogContent(
 
                         else -> {
                             // Blend & Tint Wash
-                            AdjSliderRow("Opacity", currentOpacity, 0f..1f, "${(currentOpacity * 100).toInt()}%", onUpdateOpacity)
+                            AdjSliderRow("Opacity", currentOpacity, 0f..1f, "${(currentOpacity * 100).toInt()}%", onValueChange = onUpdateOpacity)
                             Text("Blend Mode", color = palette.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(ClipBlendMode.entries, key = { it.name }) { mode ->
@@ -714,6 +783,9 @@ private fun AdjSliderRow(
     value: Float,
     range: ClosedFloatingPointRange<Float>,
     display: String,
+    hasKeyframe: Boolean = false,
+    onToggleKeyframe: (() -> Unit)? = null,
+    kfTestTag: String? = null,
     onValueChange: (Float) -> Unit
 ) {
     val palette = studioPalette()
@@ -722,9 +794,9 @@ private fun AdjSliderRow(
             .fillMaxWidth()
             .heightIn(min = 38.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text(label, color = palette.textSecondary, fontSize = 11.sp, modifier = Modifier.width(66.dp), maxLines = 1)
+        Text(label, color = palette.textSecondary, fontSize = 11.sp, modifier = Modifier.width(62.dp), maxLines = 1)
         Slider(
             value = value.coerceIn(range.start, range.endInclusive),
             onValueChange = onValueChange,
@@ -741,8 +813,28 @@ private fun AdjSliderRow(
             color = palette.accentPrimary,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.width(46.dp),
+            modifier = Modifier.width(42.dp),
             maxLines = 1
         )
+        if (onToggleKeyframe != null) {
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = if (hasKeyframe) palette.accentTertiary.copy(alpha = 0.22f) else palette.cardBg,
+                border = BorderStroke(1.dp, if (hasKeyframe) palette.accentTertiary else palette.border),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable { onToggleKeyframe() }
+                    .then(if (kfTestTag != null) Modifier.testTag(kfTestTag) else Modifier)
+            ) {
+                Text(
+                    text = "◆",
+                    color = if (hasKeyframe) palette.accentTertiary else palette.textMuted,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                )
+            }
+        }
     }
 }

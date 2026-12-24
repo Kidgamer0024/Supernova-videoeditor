@@ -115,7 +115,7 @@ fun AiCreatorSuiteDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Default.AutoAwesome, contentDescription = "AI Creator Suite", tint = palette.accentSecondary)
+                        Icon(Icons.Default.AutoAwesome, contentDescription = "AI Creator Suite", tint = palette.accentPrimary)
                         Column {
                             Text(
                                 text = if (singleTabMode) tab.label else "AI Creator Suite",
@@ -141,7 +141,7 @@ fun AiCreatorSuiteDialog(
                             Surface(
                                 color = if (active) palette.accentContainer else palette.surfaceVariant,
                                 shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, if (active) palette.accentSecondary else palette.border),
+                                border = BorderStroke(1.dp, if (active) palette.accentPrimary else palette.border),
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
                                     .clip(RoundedCornerShape(10.dp))

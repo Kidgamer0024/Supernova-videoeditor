@@ -15,7 +15,8 @@ enum class ClipType(val label: String) {
     MODEL_3D("3D Model"),
     LIGHT("Light Source"),
     NESTED_COMP("Nested Comp"),
-    BEAT_VISUALIZER("Beat Visualizer")
+    BEAT_VISUALIZER("Beat Visualizer"),
+    GRADIENT("Gradient")
 }
 
 enum class ShapeType(val label: String) {
@@ -52,6 +53,31 @@ data class ShapeConfig(
     val strokeWidth: Float = 4f,
     val cornerRadius: Float = 16f
 )
+
+enum class GradientKind(val label: String) {
+    LINEAR("Linear"),
+    RADIAL("Radial"),
+    SWEEP("Sweep")
+}
+
+data class GradientConfig(
+    val kind: GradientKind = GradientKind.LINEAR,
+    val startColorHex: Long = 0xFF7C3AEDL,
+    val midColorHex: Long = 0xFF00E5FFL,
+    val endColorHex: Long = 0xFFFF2E93L,
+    val useMidColor: Boolean = false,
+    val angleDeg: Float = 45f,
+    val midpoint: Float = 0.5f,
+    val opacity: Float = 1.0f,
+    val animateSpeed: Float = 0f
+) {
+    companion object {
+        const val KEY_ANGLE = "grad_angleDeg"
+        const val KEY_MIDPOINT = "grad_midpoint"
+        const val KEY_OPACITY = "grad_opacity"
+        const val KEY_ANIMATE_SPEED = "grad_animateSpeed"
+    }
+}
 
 enum class StickerType(val label: String, val category: String, val defaultPrimaryHex: Long, val defaultAccentHex: Long, val defaultBadge: String = "") {
     FLAME("Flame", "Reactions", 0xFFFF5722, 0xFFFFD54F),
@@ -567,10 +593,159 @@ data class ClipItem(
     val nestedCompConfig: NestedCompConfig? = null,
     val stabilizationConfig: StabilizationConfig? = null,
     val multiCamConfig: MultiCamConfig? = null,
+    val gradientConfig: GradientConfig? = null,
+    val elementParamKeyframes: Map<String, List<Keyframe>> = emptyMap(),
     val zOrder: Int = 0
 ) {
     val endTimeMs: Long
         get() = startTimeMs + durationMs
+
+    fun isAnimatedBackgroundClip(): Boolean =
+        type == ClipType.COLOR_BG && effects.any {
+            it.category == "Animated Backgrounds" || it.effectiveKernel in ANIMATED_BG_KERNELS
+        }
+
+    fun evaluateElementParam(key: String, fallback: Float, clipLocalMs: Long): Float =
+        ParamKeyframeEngine.evaluate(elementParamKeyframes, key, fallback, clipLocalMs)
+
+    fun evaluateGradientAt(globalTimeMs: Long): GradientConfig? {
+        val gc = gradientConfig ?: return null
+        val localMs = (globalTimeMs - startTimeMs).coerceIn(0L, durationMs.coerceAtLeast(1L))
+        return gc.copy(
+            angleDeg = evaluateElementParam(GradientConfig.KEY_ANGLE, gc.angleDeg, localMs),
+            midpoint = evaluateElementParam(GradientConfig.KEY_MIDPOINT, gc.midpoint, localMs).coerceIn(0.05f, 0.95f),
+            opacity = evaluateElementParam(GradientConfig.KEY_OPACITY, gc.opacity, localMs).coerceIn(0f, 1f),
+            animateSpeed = evaluateElementParam(GradientConfig.KEY_ANIMATE_SPEED, gc.animateSpeed, localMs).coerceIn(0f, 3f)
+        )
+    }
+
+    fun evaluateShapeAt(globalTimeMs: Long): ShapeConfig? {
+        val sc = shapeConfig ?: return null
+        val localMs = (globalTimeMs - startTimeMs).coerceIn(0L, durationMs.coerceAtLeast(1L))
+        return sc.copy(
+            strokeWidth = evaluateElementParam("shape_strokeWidth", sc.strokeWidth, localMs).coerceIn(0f, 48f),
+            cornerRadius = evaluateElementParam("shape_cornerRadius", sc.cornerRadius, localMs).coerceIn(0f, 64f)
+        )
+    }
+
+    fun evaluateCameraAt(globalTimeMs: Long): CameraConfig? {
+        val cc = cameraConfig ?: return null
+        val localMs = (globalTimeMs - startTimeMs).coerceIn(0L, durationMs.coerceAtLeast(1L))
+        return cc.copy(
+            zoom = evaluateElementParam("cam_zoom", cc.zoom, localMs).coerceIn(0.25f, 5f),
+            panX = evaluateElementParam("cam_panX", cc.panX, localMs).coerceIn(-1200f, 1200f),
+            panY = evaluateElementParam("cam_panY", cc.panY, localMs).coerceIn(-1200f, 1200f),
+            rollDegrees = evaluateElementParam("cam_roll", cc.rollDegrees, localMs).coerceIn(-180f, 180f),
+            fovDegrees = evaluateElementParam("cam_fov", cc.fovDegrees, localMs).coerceIn(20f, 120f),
+            depthBlur = evaluateElementParam("cam_depthBlur", cc.depthBlur, localMs).coerceIn(0f, 1f),
+            handheldShake = evaluateElementParam("cam_shake", cc.handheldShake, localMs).coerceIn(0f, 1f),
+            vignette = evaluateElementParam("cam_vignette", cc.vignette, localMs).coerceIn(0f, 1f)
+        )
+    }
+
+    fun evaluateNullAt(globalTimeMs: Long): NullConfig? {
+        val nc = nullConfig ?: return null
+        val localMs = (globalTimeMs - startTimeMs).coerceIn(0L, durationMs.coerceAtLeast(1L))
+        return nc.copy(
+            influence = evaluateElementParam("null_influence", nc.influence, localMs).coerceIn(0f, 2f),
+            anchorOffsetX = evaluateElementParam("null_anchorX", nc.anchorOffsetX, localMs).coerceIn(-800f, 800f),
+            anchorOffsetY = evaluateElementParam("null_anchorY", nc.anchorOffsetY, localMs).coerceIn(-800f, 800f)
+        )
+    }
+
+    fun evaluateLightAt(globalTimeMs: Long): LightConfig? {
+        val lc = lightConfig ?: return null
+        val localMs = (globalTimeMs - startTimeMs).coerceIn(0L, durationMs.coerceAtLeast(1L))
+        val evaluatedFalloff = evaluateElementParam("light_falloff", lc.falloff, localMs).coerceIn(0.05f, 1f)
+        return lc.copy(
+            intensity = evaluateElementParam("light_intensity", lc.intensity, localMs).coerceIn(0f, 2.5f),
+            rays = evaluateElementParam("light_rays", lc.rays, localMs).coerceIn(0f, 1.5f),
+            glowAmount = evaluateElementParam("light_glow", lc.glowAmount, localMs).coerceIn(0f, 1.5f),
+            radius = evaluateElementParam("light_radius", lc.radius, localMs).coerceIn(20f, 600f),
+            falloff = evaluatedFalloff,
+            feather = evaluatedFalloff,
+            angleDegrees = evaluateElementParam("light_angle", lc.angleDegrees, localMs),
+            coneSpreadDegrees = evaluateElementParam("light_spread", lc.coneSpreadDegrees, localMs).coerceIn(5f, 160f)
+        )
+    }
+
+    fun evaluateTextAt(globalTimeMs: Long): TextConfig? {
+        val tc = textConfig ?: return null
+        val localMs = (globalTimeMs - startTimeMs).coerceIn(0L, durationMs.coerceAtLeast(1L))
+        return tc.copy(
+            fontSizeSp = evaluateElementParam("text_fontSize", tc.fontSizeSp, localMs).coerceIn(8f, 180f),
+            letterSpacing = evaluateElementParam("text_letterSpacing", tc.letterSpacing, localMs).coerceIn(-4f, 32f),
+            strokeWidth = evaluateElementParam("text_strokeWidth", tc.strokeWidth, localMs).coerceIn(0f, 24f),
+            animationSpeed = evaluateElementParam("text_animSpeed", tc.animationSpeed, localMs).coerceIn(0.1f, 4f)
+        )
+    }
+
+    fun snapshotElementParamsAt(globalTimeMs: Long): Map<String, Float> {
+        val out = linkedMapOf<String, Float>()
+        evaluateShapeAt(globalTimeMs)?.let { sc ->
+            out["shape_strokeWidth"] = sc.strokeWidth
+            out["shape_cornerRadius"] = sc.cornerRadius
+        }
+        evaluateGradientAt(globalTimeMs)?.let { gc ->
+            out[GradientConfig.KEY_ANGLE] = gc.angleDeg
+            out[GradientConfig.KEY_MIDPOINT] = gc.midpoint
+            out[GradientConfig.KEY_OPACITY] = gc.opacity
+            out[GradientConfig.KEY_ANIMATE_SPEED] = gc.animateSpeed
+        }
+        evaluateCameraAt(globalTimeMs)?.let { cc ->
+            out["cam_zoom"] = cc.zoom
+            out["cam_panX"] = cc.panX
+            out["cam_panY"] = cc.panY
+            out["cam_roll"] = cc.rollDegrees
+            out["cam_fov"] = cc.fovDegrees
+            out["cam_shake"] = cc.handheldShake
+            out["cam_vignette"] = cc.vignette
+            out["cam_depthBlur"] = cc.depthBlur
+        }
+        evaluateNullAt(globalTimeMs)?.let { nc ->
+            out["null_influence"] = nc.influence
+            out["null_anchorX"] = nc.anchorOffsetX
+            out["null_anchorY"] = nc.anchorOffsetY
+        }
+        evaluateLightAt(globalTimeMs)?.let { lc ->
+            out["light_intensity"] = lc.intensity
+            out["light_rays"] = lc.rays
+            out["light_glow"] = lc.glowAmount
+            out["light_radius"] = lc.radius
+            out["light_falloff"] = lc.falloff
+            out["light_angle"] = lc.angleDegrees
+            out["light_spread"] = lc.coneSpreadDegrees
+        }
+        evaluateTextAt(globalTimeMs)?.let { tc ->
+            out["text_fontSize"] = tc.fontSizeSp
+            out["text_letterSpacing"] = tc.letterSpacing
+            out["text_strokeWidth"] = tc.strokeWidth
+            out["text_animSpeed"] = tc.animationSpeed
+        }
+        return out
+    }
+
+    fun allEffectsAndElementsKeyframeTimesMs(): List<Long> {
+        val raw = mutableListOf<Long>()
+        raw.addAll(ParamKeyframeEngine.allKeyframeTimesMs(elementParamKeyframes))
+        effects.forEach { fx -> raw.addAll(fx.allKeyframeTimesMs()) }
+        if (raw.isEmpty()) return emptyList()
+        val sorted = raw.sorted()
+        val deduped = mutableListOf<Long>()
+        for (t in sorted) {
+            if (deduped.isEmpty() || kotlin.math.abs(t - deduped.last()) > 80L) {
+                deduped.add(t)
+            }
+        }
+        return deduped
+    }
+
+    fun hasEffectsOrElementsKeyframeAt(timeMs: Long): Boolean {
+        if (timeMs !in startTimeMs..endTimeMs) return false
+        val relTime = (timeMs - startTimeMs).coerceIn(0L, durationMs)
+        return effects.any { it.hasKeyframeAt(relTime) } ||
+            ParamKeyframeEngine.hasAnyKeyframeAt(elementParamKeyframes, relTime)
+    }
 
     fun hasKeyframeAt(property: AnimatableProperty, timeMs: Long): Boolean {
         if (timeMs !in startTimeMs..endTimeMs) return false
@@ -581,6 +756,8 @@ data class ClipItem(
     fun hasAnyKeyframeAt(timeMs: Long): Boolean {
         if (timeMs !in startTimeMs..endTimeMs) return false
         val relTime = (timeMs - startTimeMs).coerceIn(0L, durationMs)
-        return keyframeTracks.values.any { it.getKeyframeAt(relTime, toleranceMs = 160L) != null }
+        return keyframeTracks.values.any { it.getKeyframeAt(relTime, toleranceMs = 160L) != null } ||
+            effects.any { it.hasKeyframeAt(relTime) } ||
+            ParamKeyframeEngine.hasAnyKeyframeAt(elementParamKeyframes, relTime)
     }
 }

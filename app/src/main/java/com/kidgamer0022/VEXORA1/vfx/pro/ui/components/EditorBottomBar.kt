@@ -1,5 +1,6 @@
 package com.kidgamer0022.VEXORA1.vfx.pro.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -46,10 +47,15 @@ import androidx.compose.material.icons.filled.VideoStable
 import androidx.compose.material.icons.filled.VolumeDown
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -73,8 +79,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kidgamer0022.VEXORA1.vfx.pro.R
 import com.kidgamer0022.VEXORA1.vfx.pro.model.ClipType
+import com.kidgamer0022.VEXORA1.vfx.pro.model.VideoEffect
 import com.kidgamer0022.VEXORA1.vfx.pro.ui.theme.studioPalette
 import com.kidgamer0022.VEXORA1.vfx.pro.ui.theme.studioUiConfig
+import java.util.Locale
 
 enum class EditorDockOption(
     val tag: String,
@@ -97,6 +105,7 @@ enum class EditorDockOption(
 
     // Clip-selected dock (when a clip is selected on the timeline) - standard tools first, AI tools last
     CLIP_EDIT("clip_edit", clipSelectedOnly = true),
+    CLIP_FX_OPTIONS("clip_fx_options", clipSelectedOnly = true),
     LAYOUT("layout", clipSelectedOnly = true),
     SPLIT_PARTS("split_parts", clipSelectedOnly = true),
     CLIP_SPLIT("clip_split", clipSelectedOnly = true),
@@ -261,26 +270,25 @@ enum class EditorDockOption(
         fun forSelectionState(
             hasSelectedClip: Boolean,
             isSimpleMode: Boolean = false,
-            selectedClipType: ClipType? = null
+            selectedClipType: ClipType? = null,
+            isQuickEditableOverride: Boolean = false,
+            hasEffects: Boolean = false
         ): List<EditorDockOption> {
             if (hasSelectedClip && selectedClipType == ClipType.AUDIO) {
-                return audioClipSelectedOrder
+                return if (hasEffects) listOf(ADD, CLIP_FX_OPTIONS) + audioClipSelectedOrder.drop(1) else audioClipSelectedOrder
             }
-            val supportsQuickEdit = hasSelectedClip && selectedClipType?.isQuickEditableRigOrGraphic() == true
+            val supportsQuickEdit = hasSelectedClip && (isQuickEditableOverride || selectedClipType?.isQuickEditableRigOrGraphic() == true)
+            val prefix = buildList {
+                add(ADD)
+                if (supportsQuickEdit) add(CLIP_EDIT)
+                if (hasSelectedClip && hasEffects) add(CLIP_FX_OPTIONS)
+            }
             if (isSimpleMode) {
                 if (!hasSelectedClip) return simpleDefaultOrder
-                return if (supportsQuickEdit) {
-                    listOf(ADD, CLIP_EDIT) + simpleClipSelectedOrder.drop(1)
-                } else {
-                    simpleClipSelectedOrder
-                }
+                return prefix + simpleClipSelectedOrder.drop(1)
             }
             if (!hasSelectedClip) return standardDefaultOrder
-            return if (supportsQuickEdit) {
-                listOf(ADD, CLIP_EDIT) + standardClipSelectedOrder.drop(1)
-            } else {
-                standardClipSelectedOrder
-            }
+            return prefix + standardClipSelectedOrder.drop(1)
         }
     }
 }
@@ -289,6 +297,16 @@ enum class EditorDockOption(
 fun EditorBottomBar(
     hasSelectedClip: Boolean = false,
     selectedClipType: ClipType? = null,
+    selectedClipIsQuickEditable: Boolean = false,
+    activeClipEffects: List<VideoEffect> = emptyList(),
+    selectedEffectId: String? = null,
+    clipLocalMs: Long = 0L,
+    showInlineFxOptions: Boolean = false,
+    onToggleInlineFxOptions: ((Boolean) -> Unit)? = null,
+    onSelectEffect: ((String) -> Unit)? = null,
+    onUpdateEffect: ((VideoEffect) -> Unit)? = null,
+    onToggleEffectOptionKeyframe: ((String, String) -> Unit)? = null,
+    onToggleAllEffectKeyframes: ((String) -> Unit)? = null,
     isSelectedClipLinked: Boolean,
     isSelectedClipReversed: Boolean = false,
     isTransformActive: Boolean = false,
@@ -302,12 +320,15 @@ fun EditorBottomBar(
     val options = EditorDockOption.forSelectionState(
         hasSelectedClip = hasSelectedClip,
         isSimpleMode = isSimpleMode,
-        selectedClipType = selectedClipType
+        selectedClipType = selectedClipType,
+        isQuickEditableOverride = selectedClipIsQuickEditable,
+        hasEffects = activeClipEffects.isNotEmpty()
     )
     val palette = studioPalette()
     val dockBackground = palette.dockBg
     val dockIconSlate = palette.dockForeground.copy(alpha = 0.78f)
     val dockAccent = palette.accentPrimary
+    val activeFx = activeClipEffects.firstOrNull { it.id == selectedEffectId } ?: activeClipEffects.firstOrNull()
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -318,6 +339,20 @@ fun EditorBottomBar(
                 .fillMaxWidth()
                 .navigationBarsPadding()
         ) {
+            AnimatedVisibility(visible = showInlineFxOptions && activeFx != null && onUpdateEffect != null) {
+                if (activeFx != null && onUpdateEffect != null) {
+                    InlineEffectOptionsStrip(
+                        effects = activeClipEffects,
+                        activeEffect = activeFx,
+                        clipLocalMs = clipLocalMs,
+                        onSelectEffect = { id -> onSelectEffect?.invoke(id) },
+                        onUpdateEffect = onUpdateEffect,
+                        onToggleOptionKeyframe = { fxId, key -> onToggleEffectOptionKeyframe?.invoke(fxId, key) },
+                        onToggleAllKeyframes = { fxId -> onToggleAllEffectKeyframes?.invoke(fxId) },
+                        onClose = { onToggleInlineFxOptions?.invoke(false) }
+                    )
+                }
+            }
             HorizontalDivider(color = palette.divider, thickness = 1.dp)
 
             LazyRow(
@@ -359,6 +394,16 @@ fun EditorBottomBar(
                                 icon = Icons.Default.Edit,
                                 tint = dockAccent,
                                 isActive = true,
+                                onClick = { onOptionClick(option) }
+                            )
+                        }
+                        EditorDockOption.CLIP_FX_OPTIONS -> {
+                            StandardDockItem(
+                                tag = option.tag,
+                                label = "FX Options",
+                                icon = Icons.Default.Tune,
+                                tint = if (showInlineFxOptions) dockAccent else dockIconSlate,
+                                isActive = showInlineFxOptions,
                                 onClick = { onOptionClick(option) }
                             )
                         }
@@ -411,7 +456,7 @@ fun EditorBottomBar(
                                 tag = option.tag,
                                 label = stringResource(R.string.dock_colorize),
                                 icon = Icons.Default.Palette,
-                                tint = dockIconSlate,
+                                tint = dockAccent,
                                 onClick = { onOptionClick(option) }
                             )
                         }
@@ -853,3 +898,243 @@ private fun CustomGlyphDockItem(
         )
     }
 }
+
+@Composable
+fun InlineEffectOptionsStrip(
+    effects: List<VideoEffect>,
+    activeEffect: VideoEffect,
+    clipLocalMs: Long,
+    onSelectEffect: (String) -> Unit,
+    onUpdateEffect: (VideoEffect) -> Unit,
+    onToggleOptionKeyframe: (String, String) -> Unit,
+    onToggleAllKeyframes: (String) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = studioPalette()
+    val evalFx = activeEffect.evaluateAt(clipLocalMs)
+    val kfCount = activeEffect.allKeyframeTimesMs().size
+    val hasAllAtHead = activeEffect.hasKeyframeAt(clipLocalMs)
+
+    Surface(
+        color = palette.surface,
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("inline_fx_options_strip")
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            HorizontalDivider(color = palette.divider, thickness = 1.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                LazyRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    items(effects, key = { it.id }) { fx ->
+                        val sel = fx.id == activeEffect.id
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (sel) palette.accentContainer else palette.cardBg,
+                            border = BorderStroke(1.dp, if (sel) palette.accentPrimary else palette.border),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onSelectEffect(fx.id) }
+                                .testTag("inline_fx_chip_${fx.id}")
+                        ) {
+                            Text(
+                                text = fx.effectiveName,
+                                color = if (sel) palette.onAccentContainer else palette.textSecondary,
+                                fontSize = 10.sp,
+                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (hasAllAtHead) palette.accentTertiary.copy(alpha = 0.22f) else palette.cardBg,
+                    border = BorderStroke(1.dp, if (hasAllAtHead) palette.accentTertiary else palette.border),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onToggleAllKeyframes(activeEffect.id) }
+                        .testTag("inline_fx_kf_all")
+                ) {
+                    Text(
+                        text = if (kfCount > 0) "◆ All ($kfCount)" else "◆ All",
+                        color = if (hasAllAtHead) palette.accentTertiary else palette.textPrimary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                    )
+                }
+                IconButton(
+                    onClick = onClose,
+                    modifier = Modifier.testTag("inline_fx_close")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Close Effect Options",
+                        tint = palette.textSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                item(key = "mix") {
+                    InlineFxParamPill(
+                        label = "Mix",
+                        value = evalFx.intensity,
+                        range = 0f..1f,
+                        display = "${(evalFx.intensity * 100).toInt()}%",
+                        hasKf = activeEffect.hasParamKeyframeAt(VideoEffect.KEY_INTENSITY, clipLocalMs),
+                        onToggleKf = { onToggleOptionKeyframe(activeEffect.id, VideoEffect.KEY_INTENSITY) },
+                        onChange = { onUpdateEffect(activeEffect.copy(intensity = it)) },
+                        testTag = "inline_fx_mix"
+                    )
+                }
+                item(key = "speed") {
+                    InlineFxParamPill(
+                        label = "Speed",
+                        value = evalFx.speed,
+                        range = 0.1f..3.0f,
+                        display = String.format(Locale.US, "%.1fx", evalFx.speed),
+                        hasKf = activeEffect.hasParamKeyframeAt(VideoEffect.KEY_SPEED, clipLocalMs),
+                        onToggleKf = { onToggleOptionKeyframe(activeEffect.id, VideoEffect.KEY_SPEED) },
+                        onChange = { onUpdateEffect(activeEffect.copy(speed = it)) },
+                        testTag = "inline_fx_speed"
+                    )
+                }
+                item(key = "paramA") {
+                    InlineFxParamPill(
+                        label = activeEffect.paramALabel,
+                        value = evalFx.paramA,
+                        range = 0f..1f,
+                        display = "${(evalFx.paramA * 100).toInt()}%",
+                        hasKf = activeEffect.hasParamKeyframeAt(VideoEffect.KEY_PARAM_A, clipLocalMs),
+                        onToggleKf = { onToggleOptionKeyframe(activeEffect.id, VideoEffect.KEY_PARAM_A) },
+                        onChange = { onUpdateEffect(activeEffect.copy(paramA = it)) },
+                        testTag = "inline_fx_paramA"
+                    )
+                }
+                item(key = "paramB") {
+                    InlineFxParamPill(
+                        label = activeEffect.paramBLabel,
+                        value = evalFx.paramB,
+                        range = 0f..1f,
+                        display = "${(evalFx.paramB * 100).toInt()}%",
+                        hasKf = activeEffect.hasParamKeyframeAt(VideoEffect.KEY_PARAM_B, clipLocalMs),
+                        onToggleKf = { onToggleOptionKeyframe(activeEffect.id, VideoEffect.KEY_PARAM_B) },
+                        onChange = { onUpdateEffect(activeEffect.copy(paramB = it)) },
+                        testTag = "inline_fx_paramB"
+                    )
+                }
+                item(key = "paramC") {
+                    InlineFxParamPill(
+                        label = activeEffect.paramCLabel,
+                        value = evalFx.paramC,
+                        range = 0f..1f,
+                        display = "${(evalFx.paramC * 100).toInt()}%",
+                        hasKf = activeEffect.hasParamKeyframeAt(VideoEffect.KEY_PARAM_C, clipLocalMs),
+                        onToggleKf = { onToggleOptionKeyframe(activeEffect.id, VideoEffect.KEY_PARAM_C) },
+                        onChange = { onUpdateEffect(activeEffect.copy(paramC = it)) },
+                        testTag = "inline_fx_paramC"
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InlineFxParamPill(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    display: String,
+    hasKf: Boolean,
+    onToggleKf: () -> Unit,
+    onChange: (Float) -> Unit,
+    testTag: String
+) {
+    val palette = studioPalette()
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = palette.cardBg,
+        border = BorderStroke(1.dp, if (hasKf) palette.accentTertiary.copy(alpha = 0.7f) else palette.border),
+        modifier = Modifier
+            .width(156.dp)
+            .testTag(testTag)
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = label,
+                    color = palette.textSecondary,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = display,
+                    color = palette.accentPrimary,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = if (hasKf) palette.accentTertiary.copy(alpha = 0.22f) else palette.surfaceVariant,
+                    border = BorderStroke(1.dp, if (hasKf) palette.accentTertiary else palette.border),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { onToggleKf() }
+                        .testTag("${testTag}_kf")
+                ) {
+                    Text(
+                        text = "◆",
+                        color = if (hasKf) palette.accentTertiary else palette.textMuted,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                    )
+                }
+            }
+            Slider(
+                value = value.coerceIn(range.start, range.endInclusive),
+                onValueChange = onChange,
+                valueRange = range,
+                colors = SliderDefaults.colors(
+                    thumbColor = palette.accentPrimary,
+                    activeTrackColor = palette.accentPrimary,
+                    inactiveTrackColor = palette.border
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(24.dp)
+            )
+        }
+    }
+}
+

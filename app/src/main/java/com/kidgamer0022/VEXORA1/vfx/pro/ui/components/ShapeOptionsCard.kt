@@ -46,7 +46,10 @@ fun ShapeOptionsCard(
     blendMode: ClipBlendMode,
     onUpdateShapeConfig: (ShapeConfig) -> Unit,
     onUpdateBlendMode: (ClipBlendMode) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    elementParamKeyframes: Map<String, List<com.kidgamer0022.VEXORA1.vfx.pro.model.Keyframe>> = emptyMap(),
+    clipLocalMs: Long = 0L,
+    onToggleParamKeyframe: ((String, Float) -> Unit)? = null
 ) {
     val palette = studioPalette()
     val hasFill = shapeConfig.fillColor != 0L
@@ -246,20 +249,32 @@ fun ShapeOptionsCard(
             )
 
             // Stroke Width & Corner Radius Sliders
+            val evalStroke = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.evaluate(
+                elementParamKeyframes, "shape_strokeWidth", shapeConfig.strokeWidth, clipLocalMs
+            )
+            val evalCorner = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.evaluate(
+                elementParamKeyframes, "shape_cornerRadius", shapeConfig.cornerRadius, clipLocalMs
+            )
             ShapeSliderRow(
                 label = "Outline",
-                value = shapeConfig.strokeWidth,
+                value = evalStroke,
                 range = 0f..24f,
-                display = "${String.format(Locale.US, "%.1f", shapeConfig.strokeWidth)}px",
+                display = "${String.format(Locale.US, "%.1f", evalStroke)}px",
                 testTag = "shape_stroke_width_slider",
+                hasKeyframe = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.hasKeyframeAt(elementParamKeyframes, "shape_strokeWidth", clipLocalMs),
+                showKeyframeButton = onToggleParamKeyframe != null,
+                onToggleKeyframe = { onToggleParamKeyframe?.invoke("shape_strokeWidth", evalStroke) },
                 onValueChange = { onUpdateShapeConfig(shapeConfig.copy(strokeWidth = it)) }
             )
             ShapeSliderRow(
                 label = "Corners",
-                value = shapeConfig.cornerRadius,
+                value = evalCorner,
                 range = 0f..48f,
-                display = "${shapeConfig.cornerRadius.toInt()}dp",
+                display = "${evalCorner.toInt()}dp",
                 testTag = "shape_corner_radius_slider",
+                hasKeyframe = com.kidgamer0022.VEXORA1.vfx.pro.model.ParamKeyframeEngine.hasKeyframeAt(elementParamKeyframes, "shape_cornerRadius", clipLocalMs),
+                showKeyframeButton = onToggleParamKeyframe != null,
+                onToggleKeyframe = { onToggleParamKeyframe?.invoke("shape_cornerRadius", evalCorner) },
                 onValueChange = { onUpdateShapeConfig(shapeConfig.copy(cornerRadius = it)) }
             )
 
@@ -298,21 +313,24 @@ private fun ShapeSliderRow(
     range: ClosedFloatingPointRange<Float>,
     display: String,
     testTag: String,
+    hasKeyframe: Boolean = false,
+    showKeyframeButton: Boolean = false,
+    onToggleKeyframe: () -> Unit = {},
     onValueChange: (Float) -> Unit
 ) {
     val palette = studioPalette()
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(30.dp),
+            .height(36.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Text(
             text = label,
             color = palette.textMuted,
             fontSize = 10.sp,
-            modifier = Modifier.width(56.dp)
+            modifier = Modifier.width(52.dp)
         )
         Slider(
             value = value.coerceIn(range.start, range.endInclusive),
@@ -332,7 +350,19 @@ private fun ShapeSliderRow(
             color = palette.accentPrimary,
             fontSize = 10.sp,
             fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.width(42.dp)
+            modifier = Modifier.width(38.dp)
         )
+        if (showKeyframeButton) {
+            IconButton(
+                onClick = onToggleKeyframe,
+                modifier = Modifier.testTag("${testTag}_kf")
+            ) {
+                Text(
+                    text = "◆",
+                    fontSize = 13.sp,
+                    color = if (hasKeyframe) palette.accentPrimary else palette.textMuted
+                )
+            }
+        }
     }
 }

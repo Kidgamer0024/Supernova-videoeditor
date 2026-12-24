@@ -6424,5 +6424,27 @@ class MotionCutTest {
         assertEquals("Your project is fully exported", extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString())
         assertTrue(extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString()?.contains("My Reel") == true)
     }
-}
 
+    @Test
+    fun testProfessionalBottomBarExcludesAddButtonWhenSelected() {
+        val proSelectedOptions = com.kidgamer0022.VEXORA1.vfx.pro.ui.components.EditorDockOption.forSelectionState(
+            hasSelectedClip = true,
+            isSimpleMode = false,
+            selectedClipType = com.kidgamer0022.VEXORA1.vfx.pro.model.ClipType.SHAPE,
+            isQuickEditableOverride = true,
+            hasEffects = true,
+            includeAddButton = false
+        )
+        assertFalse(proSelectedOptions.contains(com.kidgamer0022.VEXORA1.vfx.pro.ui.components.EditorDockOption.ADD))
+        assertTrue(proSelectedOptions.contains(com.kidgamer0022.VEXORA1.vfx.pro.ui.components.EditorDockOption.CLIP_EDIT))
+        assertTrue(proSelectedOptions.contains(com.kidgamer0022.VEXORA1.vfx.pro.ui.components.EditorDockOption.CLIP_FX_OPTIONS))
+        assertTrue(proSelectedOptions.contains(com.kidgamer0022.VEXORA1.vfx.pro.ui.components.EditorDockOption.CLIP_SPLIT))
+
+        val stdSelectedOptions = com.kidgamer0022.VEXORA1.vfx.pro.ui.components.EditorDockOption.forSelectionState(
+            hasSelectedClip = true,
+            isSimpleMode = false,
+            includeAddButton = true
+        )
+        assertTrue(stdSelectedOptions.contains(com.kidgamer0022.VEXORA1.vfx.pro.ui.components.EditorDockOption.ADD))
+    }
+}

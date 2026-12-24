@@ -85,6 +85,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -541,12 +542,38 @@ fun ProfessionalWorkspace(
         showCompactInspector = true
     }
 
+    LaunchedEffect(activeToolTab) {
+        when (activeToolTab) {
+            EditorToolTab.TRANSFORM -> {
+                activeSection = ProInspectorSection.TRANSFORM
+                isStudioToolActive = false
+                showCompactInspector = true
+            }
+            EditorToolTab.COLOR_GRADING -> {
+                activeSection = ProInspectorSection.ADJUST
+                isStudioToolActive = false
+                showCompactInspector = true
+            }
+            EditorToolTab.KEYFRAMES,
+            EditorToolTab.SPEED,
+            EditorToolTab.MASKING,
+            EditorToolTab.CAMERA_TRACK,
+            EditorToolTab.MODEL_3D -> {
+                isStudioToolActive = true
+                showCompactInspector = true
+            }
+            else -> Unit
+        }
+    }
+
     val elevationDp = uiConfig.uiStyle.elevationDp.dp
+    val selectedEffectIdForInsets by viewModel.selectedEffectId.collectAsState()
+    val hasProBottomBar = selectedClip != null || selectedEffectIdForInsets != null
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .navigationBarsPadding()
+            .then(if (!hasProBottomBar) Modifier.navigationBarsPadding() else Modifier)
             .background(Color.Transparent)
             .padding(horizontal = 8.dp, vertical = 5.dp)
             .testTag("professional_workspace_root")
@@ -837,101 +864,6 @@ fun ProfessionalWorkspace(
                                 onClick = { viewModel.duplicateSelectedClip() },
                                 tag = "pro_tl_duplicate"
                             )
-                            val proEditTarget = selectedClip ?: resolvedTargetClip
-                            if (proEditTarget != null && proEditTarget.isQuickEditableLayer()) {
-                                Surface(
-                                    color = palette.accentContainer,
-                                    shape = uiConfig.chipShape,
-                                    border = BorderStroke(strokeWidth, palette.accentPrimary),
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .clip(uiConfig.chipShape)
-                                        .clickable { onEditLayerClip(proEditTarget.id) }
-                                        .testTag("pro_tl_edit")
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Edit,
-                                            contentDescription = "Edit ${proEditTarget.type.label}",
-                                            tint = palette.accentPrimary,
-                                            modifier = Modifier.size(13.dp)
-                                        )
-                                        Text(
-                                            text = "Edit",
-                                            color = palette.onAccentContainer,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-                            }
-
-                            // Contextual Video Tools or Audio FX only appear when a clip is selected (same row as Add, no duplicates)
-                            if (selectedClip != null) {
-                                val isAudioSel = selectedClip.type == ClipType.AUDIO
-                                val proDeckOptions = if (isAudioSel) EditorDockOption.audioFxDeck else EditorDockOption.videoToolsDeck
-                                val proDeckAccent = if (isAudioSel) palette.accentSecondary else palette.accentPrimary
-                                proDeckOptions.forEach { opt ->
-                                    val (toolLabel, toolIcon) = dockMetaForContextualTool(opt)
-                                    Surface(
-                                        color = palette.cardBg,
-                                        shape = uiConfig.chipShape,
-                                        border = BorderStroke(strokeWidth, proDeckAccent.copy(alpha = 0.4f)),
-                                        modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .clip(uiConfig.chipShape)
-                                            .clickable {
-                                                val mapped = when (opt) {
-                                                    EditorDockOption.VIDEO_STABILIZE -> ActiveFocusedTool.STABILIZATION
-                                                    EditorDockOption.VIDEO_MULTICAM -> ActiveFocusedTool.MULTI_CAMERA
-                                                    EditorDockOption.VIDEO_LOOP -> ActiveFocusedTool.SEAMLESS_LOOP
-                                                    EditorDockOption.VIDEO_CHROMA_KEY -> ActiveFocusedTool.CHROMA_KEY
-                                                    EditorDockOption.VIDEO_COMPARE -> ActiveFocusedTool.COMPARISON_MODE
-                                                    EditorDockOption.VIDEO_MARKERS -> ActiveFocusedTool.CLIP_MARKERS
-                                                    EditorDockOption.CLIP_FREEZE -> ActiveFocusedTool.FREEZE_FRAME
-                                                    EditorDockOption.CLIP_REVERSE -> ActiveFocusedTool.REVERSE_CLIP
-                                                    EditorDockOption.VIDEO_NESTED_COMP -> ActiveFocusedTool.NESTED_COMP
-                                                    EditorDockOption.VIDEO_SCENE_DETECT -> ActiveFocusedTool.SCENE_DETECTION
-                                                    EditorDockOption.AUDIO_EQ -> ActiveFocusedTool.AUDIO_EQ
-                                                    EditorDockOption.AUDIO_DUCKING -> ActiveFocusedTool.AUDIO_DUCKING
-                                                    EditorDockOption.AUDIO_REVERB -> ActiveFocusedTool.AUDIO_REVERB_ECHO
-                                                    EditorDockOption.AUDIO_PAN -> ActiveFocusedTool.AUDIO_PANNING
-                                                    EditorDockOption.AUDIO_GATE -> ActiveFocusedTool.AUDIO_NOISE_GATE
-                                                    EditorDockOption.AUDIO_PITCH -> ActiveFocusedTool.AUDIO_PITCH_SHIFT
-                                                    EditorDockOption.AUDIO_ENVELOPE -> ActiveFocusedTool.AUDIO_ENVELOPE
-                                                    EditorDockOption.AUDIO_BEAT_VIZ -> ActiveFocusedTool.BEAT_VISUALIZER
-                                                    else -> null
-                                                }
-                                                if (mapped != null) onOpenFocusedTool(mapped)
-                                            }
-                                            .testTag("pro_tl_${opt.tag}")
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = toolIcon,
-                                                contentDescription = toolLabel,
-                                                tint = proDeckAccent,
-                                                modifier = Modifier.size(12.dp)
-                                            )
-                                            Text(
-                                                text = toolLabel,
-                                                color = palette.textPrimary,
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                maxLines = 1
-                                            )
-                                        }
-                                    }
-                                }
-                            }
                         }
 
                         Row(
@@ -1119,130 +1051,6 @@ fun ProfessionalWorkspace(
                                         modifier = Modifier.size(14.dp)
                                     )
                                 }
-                            }
-                        }
-                    }
-
-                    // Contextual Bottom Row in Professional Mode — only shown when something is selected, NO Add button!
-                    val proSelectedEffectId by viewModel.selectedEffectId.collectAsState()
-                    val proPlayheadMs by viewModel.playbackEngine.currentTimeMs.collectAsState()
-                    var showProInlineFxOptions by remember { mutableStateOf(false) }
-                    val proCtxClip = selectedClip
-                    val proActiveFx = proCtxClip?.effects?.firstOrNull { it.id == proSelectedEffectId }
-                        ?: proCtxClip?.effects?.firstOrNull()
-                    val proClipLocalMs = proCtxClip?.let {
-                        (proPlayheadMs - it.startTimeMs).coerceIn(0L, it.durationMs.coerceAtLeast(1L))
-                    } ?: 0L
-
-                    AnimatedVisibility(visible = proCtxClip != null || proSelectedEffectId != null) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(palette.dockBg)
-                                .testTag("pro_contextual_bottom_bar")
-                        ) {
-                            AnimatedVisibility(visible = showProInlineFxOptions && proCtxClip != null && proActiveFx != null) {
-                                if (proCtxClip != null && proActiveFx != null) {
-                                    InlineEffectOptionsStrip(
-                                        effects = proCtxClip.effects,
-                                        activeEffect = proActiveFx,
-                                        clipLocalMs = proClipLocalMs,
-                                        onSelectEffect = { fxId -> viewModel.selectEffect(proCtxClip.id, fxId) },
-                                        onUpdateEffect = { viewModel.updateEffect(it) },
-                                        onToggleOptionKeyframe = { fxId, key ->
-                                            viewModel.toggleEffectOptionKeyframe(proCtxClip.id, fxId, key)
-                                        },
-                                        onToggleAllKeyframes = { fxId ->
-                                            viewModel.toggleAllEffectKeyframes(proCtxClip.id, fxId)
-                                        },
-                                        onClose = { showProInlineFxOptions = false }
-                                    )
-                                }
-                            }
-                            HorizontalDivider(color = palette.divider, thickness = 1.dp)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState())
-                                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                if (proCtxClip != null && proCtxClip.isQuickEditableLayer()) {
-                                    ProContextActionChip(
-                                        label = "Edit",
-                                        icon = Icons.Default.Edit,
-                                        isActive = true,
-                                        testTag = "pro_ctx_edit",
-                                        onClick = { onEditLayerClip(proCtxClip.id) }
-                                    )
-                                }
-                                if (proCtxClip != null && proCtxClip.effects.isNotEmpty()) {
-                                    ProContextActionChip(
-                                        label = "FX Options",
-                                        icon = Icons.Default.Tune,
-                                        isActive = showProInlineFxOptions,
-                                        testTag = "pro_ctx_fx_options",
-                                        onClick = { showProInlineFxOptions = !showProInlineFxOptions }
-                                    )
-                                }
-                                ProContextActionChip(
-                                    label = "Effects",
-                                    icon = Icons.Default.AutoAwesome,
-                                    isActive = false,
-                                    testTag = "pro_ctx_effects",
-                                    onClick = { viewModel.openEffectLibraryCategory("All") }
-                                )
-                                ProContextActionChip(
-                                    label = "Split",
-                                    icon = Icons.Default.ContentCut,
-                                    isActive = false,
-                                    testTag = "pro_ctx_split",
-                                    onClick = { viewModel.splitActiveClipAtPlayhead() }
-                                )
-                                ProContextActionChip(
-                                    label = "Transform",
-                                    icon = Icons.Default.ControlCamera,
-                                    isActive = activeToolTab == EditorToolTab.TRANSFORM,
-                                    testTag = "pro_ctx_transform",
-                                    onClick = { viewModel.setToolTab(EditorToolTab.TRANSFORM) }
-                                )
-                                ProContextActionChip(
-                                    label = "Mask",
-                                    icon = Icons.Default.CropFree,
-                                    isActive = activeToolTab == EditorToolTab.MASKING,
-                                    testTag = "pro_ctx_mask",
-                                    onClick = { viewModel.setToolTab(EditorToolTab.MASKING) }
-                                )
-                                ProContextActionChip(
-                                    label = "Color",
-                                    icon = Icons.Default.Palette,
-                                    isActive = activeToolTab == EditorToolTab.COLOR_GRADING,
-                                    testTag = "pro_ctx_color",
-                                    onClick = { viewModel.setToolTab(EditorToolTab.COLOR_GRADING) }
-                                )
-                                ProContextActionChip(
-                                    label = "Speed",
-                                    icon = Icons.Default.Speed,
-                                    isActive = activeToolTab == EditorToolTab.SPEED,
-                                    testTag = "pro_ctx_speed",
-                                    onClick = { viewModel.setToolTab(EditorToolTab.SPEED) }
-                                )
-                                ProContextActionChip(
-                                    label = "Duplicate",
-                                    icon = Icons.Default.ContentCopy,
-                                    isActive = false,
-                                    testTag = "pro_ctx_duplicate",
-                                    onClick = { viewModel.duplicateSelectedClip() }
-                                )
-                                ProContextActionChip(
-                                    label = "Delete",
-                                    icon = Icons.Default.Delete,
-                                    isActive = false,
-                                    tintOverride = palette.danger,
-                                    testTag = "pro_ctx_delete",
-                                    onClick = { viewModel.deleteSelectedClip() }
-                                )
                             }
                         }
                     }
@@ -2018,47 +1826,4 @@ private fun formatMockupTimecode(ms: Long): String {
     val mins = (totalSecs % 3600L) / 60L
     val secs = totalSecs % 60L
     return String.format(Locale.US, "%02d:%02d:%02d", hours, mins, secs)
-}
-
-@Composable
-private fun ProContextActionChip(
-    label: String,
-    icon: ImageVector,
-    isActive: Boolean,
-    testTag: String,
-    tintOverride: Color? = null,
-    onClick: () -> Unit
-) {
-    val palette = studioPalette()
-    val tint = tintOverride ?: if (isActive) palette.accentPrimary else palette.textSecondary
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = if (isActive) palette.accentContainer else palette.cardBg,
-        border = BorderStroke(1.dp, if (isActive) palette.accentPrimary else palette.border),
-        modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
-            .testTag(testTag)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = tint,
-                modifier = Modifier.size(14.dp)
-            )
-            Text(
-                text = label,
-                color = if (isActive) palette.onAccentContainer else (tintOverride ?: palette.textPrimary),
-                fontSize = 11.sp,
-                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                maxLines = 1
-            )
-        }
-    }
 }

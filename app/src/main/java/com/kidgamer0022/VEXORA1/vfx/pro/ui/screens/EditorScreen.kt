@@ -345,7 +345,8 @@ fun EditorScreen(
             modifier = Modifier.fillMaxSize(),
             containerColor = Color.Transparent,
             bottomBar = {
-                if (!isProfessionalUi) {
+                val showBottomDock = !isProfessionalUi || selectedClip != null || selectedEffectId != null
+                AnimatedVisibility(visible = showBottomDock) {
                     val dockClipLocalMs = selectedClip?.let {
                         (viewModel.playbackEngine.currentTimeMs.value - it.startTimeMs).coerceIn(0L, it.durationMs.coerceAtLeast(1L))
                     } ?: 0L
@@ -375,6 +376,7 @@ fun EditorScreen(
                         is4kUpscaled = project.resolution == ExportResolution.UHD_4K,
                         isAiProcessing = isAiProcessing,
                         isSimpleMode = isSimpleUi,
+                        includeAddButton = !isProfessionalUi,
                         onOptionClick = { option ->
                             when (option) {
                                 EditorDockOption.ADD -> viewModel.openAddLayerOnTab(AddLayerTab.MEDIA)

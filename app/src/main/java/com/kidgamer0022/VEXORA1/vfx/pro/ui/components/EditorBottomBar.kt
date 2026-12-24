@@ -272,23 +272,29 @@ enum class EditorDockOption(
             isSimpleMode: Boolean = false,
             selectedClipType: ClipType? = null,
             isQuickEditableOverride: Boolean = false,
-            hasEffects: Boolean = false
+            hasEffects: Boolean = false,
+            includeAddButton: Boolean = true
         ): List<EditorDockOption> {
-            if (hasSelectedClip && selectedClipType == ClipType.AUDIO) {
-                return if (hasEffects) listOf(ADD, CLIP_FX_OPTIONS) + audioClipSelectedOrder.drop(1) else audioClipSelectedOrder
+            val raw = when {
+                hasSelectedClip && selectedClipType == ClipType.AUDIO -> {
+                    if (hasEffects) listOf(ADD, CLIP_FX_OPTIONS) + audioClipSelectedOrder.drop(1) else audioClipSelectedOrder
+                }
+                else -> {
+                    val supportsQuickEdit = hasSelectedClip && (isQuickEditableOverride || selectedClipType?.isQuickEditableRigOrGraphic() == true)
+                    val prefix = buildList {
+                        add(ADD)
+                        if (supportsQuickEdit) add(CLIP_EDIT)
+                        if (hasSelectedClip && hasEffects) add(CLIP_FX_OPTIONS)
+                    }
+                    when {
+                        isSimpleMode && !hasSelectedClip -> simpleDefaultOrder
+                        isSimpleMode -> prefix + simpleClipSelectedOrder.drop(1)
+                        !hasSelectedClip -> standardDefaultOrder
+                        else -> prefix + standardClipSelectedOrder.drop(1)
+                    }
+                }
             }
-            val supportsQuickEdit = hasSelectedClip && (isQuickEditableOverride || selectedClipType?.isQuickEditableRigOrGraphic() == true)
-            val prefix = buildList {
-                add(ADD)
-                if (supportsQuickEdit) add(CLIP_EDIT)
-                if (hasSelectedClip && hasEffects) add(CLIP_FX_OPTIONS)
-            }
-            if (isSimpleMode) {
-                if (!hasSelectedClip) return simpleDefaultOrder
-                return prefix + simpleClipSelectedOrder.drop(1)
-            }
-            if (!hasSelectedClip) return standardDefaultOrder
-            return prefix + standardClipSelectedOrder.drop(1)
+            return if (includeAddButton) raw else raw.filterNot { it == ADD }
         }
     }
 }
@@ -314,6 +320,7 @@ fun EditorBottomBar(
     is4kUpscaled: Boolean,
     isAiProcessing: Boolean,
     isSimpleMode: Boolean = false,
+    includeAddButton: Boolean = true,
     onOptionClick: (EditorDockOption) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -322,7 +329,8 @@ fun EditorBottomBar(
         isSimpleMode = isSimpleMode,
         selectedClipType = selectedClipType,
         isQuickEditableOverride = selectedClipIsQuickEditable,
-        hasEffects = activeClipEffects.isNotEmpty()
+        hasEffects = activeClipEffects.isNotEmpty(),
+        includeAddButton = includeAddButton
     )
     val palette = studioPalette()
     val dockBackground = palette.dockBg

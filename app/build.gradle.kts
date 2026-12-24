@@ -10,11 +10,11 @@ plugins {
 }
 
 android {
-  namespace = "com.kidgamer0022.vexora.vfx.pro"
+  namespace = "com.kidgamer0022.VEXORA1.vfx.pro"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
-    applicationId = "com.kidgamer0022.vexora.vfx.pro"
+    applicationId = "com.kidgamer0022.VEXORA1.vfx.pro"
     minSdk = 24
     targetSdk = 36
     versionCode = 1

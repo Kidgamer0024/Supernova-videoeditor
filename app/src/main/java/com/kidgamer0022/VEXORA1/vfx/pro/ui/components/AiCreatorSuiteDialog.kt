@@ -188,6 +188,7 @@ fun AiCreatorSuiteDialog(
                         Surface(color = palette.danger.copy(alpha = 0.14f), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
                             Text(errorMsg!!, color = palette.danger, fontSize = 11.sp, modifier = Modifier.padding(10.dp))
                         }
+                        AppCheckDebugHelperCard(statusMessage = errorMsg)
                     }
                     if (statusMsg != null) {
                         Surface(color = palette.accentContainer.copy(alpha = 0.45f), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {

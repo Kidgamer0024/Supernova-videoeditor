@@ -29,24 +29,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Login
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.CloudDone
-import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.PersonOutline
-import androidx.compose.material.icons.filled.Security
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -59,11 +53,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -420,167 +414,139 @@ fun AuthScreen(
     }
 
     val palette = studioPalette()
+    val isBusy = isCheckingSession || isSigningIn
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(palette.darkBg)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        palette.darkBg,
+                        palette.surface.copy(alpha = 0.65f),
+                        palette.darkBg
+                    )
+                )
+            )
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .testTag("auth_screen"),
         contentAlignment = Alignment.Center
     ) {
         Column(
             modifier = Modifier
-                .widthIn(max = 520.dp)
-                .fillMaxSize()
+                .widthIn(max = 420.dp)
+                .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(24.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
+                .padding(horizontal = 24.dp, vertical = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            // Compact Cosmic Brand Header (no landscape photo)
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = Color.Transparent,
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    palette.accentPrimary.copy(alpha = 0.6f)
+                ),
+                modifier = Modifier.size(68.dp)
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.vexora_launcher_fg),
+                    contentDescription = stringResource(R.string.auth_brand_title),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(18.dp))
+                )
+            }
+
+            Text(
+                text = stringResource(R.string.auth_brand_title),
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = palette.textPrimary
+            )
+
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(20.dp))
-                    .border(
-                        1.dp,
-                        Brush.horizontalGradient(listOf(palette.accentPrimary.copy(alpha = 0.55f), palette.border)),
-                        RoundedCornerShape(20.dp)
-                    ),
-                color = palette.surface
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            Brush.radialGradient(
-                                colors = listOf(
-                                    palette.accentPrimary.copy(alpha = 0.18f),
-                                    palette.accentSecondary.copy(alpha = 0.08f),
-                                    palette.surface
-                                )
-                            )
-                        )
-                        .padding(20.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = Color.Transparent,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, palette.accentPrimary.copy(alpha = 0.7f)),
-                            modifier = Modifier.size(54.dp)
-                        ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.vexora_launcher_fg),
-                                contentDescription = "VEXORA - video editor Logo",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(RoundedCornerShape(14.dp))
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "VEXORA",
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = palette.textPrimary
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = palette.accentContainer,
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, palette.border)
-                                ) {
-                                    Text(
-                                        text = "CLOUD PRO",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = palette.onAccentContainer,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 10.sp,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "Keyframe, Color & 3D Motion Studio",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = palette.textSecondary
-                            )
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            // Sign-In Card
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .border(1.dp, palette.border, RoundedCornerShape(18.dp)),
+                    .border(1.dp, palette.border, RoundedCornerShape(20.dp)),
                 color = palette.surface
             ) {
                 Column(
-                    modifier = Modifier.padding(20.dp),
+                    modifier = Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Text(
-                        text = "Sign in to sync your studio",
-                        style = MaterialTheme.typography.titleMedium,
+                        text = stringResource(R.string.auth_sign_in_title),
+                        style = MaterialTheme.typography.titleLarge,
                         color = palette.textPrimary,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "Back up your video timelines, keyframe projects, and 3D edits securely to Cloud Firestore under your Google account.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.textSecondary
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
                     )
 
-                    AuthFeatureRow(
-                        icon = Icons.Default.CloudDone,
-                        tint = palette.accentPrimary,
-                        title = "Real-Time Cloud Sync",
-                        subtitle = "Instant project synchronization with local Room caching"
-                    )
-                    AuthFeatureRow(
-                        icon = Icons.Default.AutoAwesome,
-                        tint = palette.accentSecondary,
-                        title = "Pro Keyframe & FX Studio",
-                        subtitle = "Auto cutout, optical camera tracking & 3D extruded layers"
-                    )
-                    AuthFeatureRow(
-                        icon = Icons.Default.Security,
-                        tint = palette.accentTertiary,
-                        title = "Private Creator Vault",
-                        subtitle = "Zero-trust per-user isolation for all saved projects"
+                    Text(
+                        text = stringResource(R.string.auth_sign_in_subtitle),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.textSecondary,
+                        textAlign = TextAlign.Center
                     )
 
                     AnimatedVisibility(visible = errorMessage != null) {
                         Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = palette.danger.copy(alpha = 0.15f),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, palette.danger.copy(alpha = 0.5f)),
+                            shape = RoundedCornerShape(12.dp),
+                            color = palette.danger.copy(alpha = 0.14f),
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp,
+                                palette.danger.copy(alpha = 0.45f)
+                            ),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                text = errorMessage.orEmpty(),
-                                color = palette.danger,
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.padding(12.dp)
-                            )
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = errorMessage.orEmpty(),
+                                    color = palette.danger,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                TextButton(
+                                    onClick = {
+                                        errorMessage = null
+                                        isSigningIn = true
+                                        onBrowserGoogleSignInClicked(
+                                            context = context,
+                                            onAuthSuccess = {
+                                                isSigningIn = false
+                                                onAuthSuccess()
+                                            },
+                                            onAuthError = { msg ->
+                                                isSigningIn = false
+                                                errorMessage = msg
+                                            },
+                                            scope = coroutineScope
+                                        )
+                                    },
+                                    enabled = !isBusy,
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("google_browser_sign_in_button")
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.auth_sign_in_browser),
+                                        color = palette.accentPrimary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
 
-                    val isBusy = isCheckingSession || isSigningIn
                     Button(
                         onClick = {
                             errorMessage = null
@@ -600,9 +566,9 @@ fun AuthScreen(
                                 onAuthCancelled = { detail ->
                                     isSigningIn = false
                                     errorMessage = if (detail != null) {
-                                        "Google Sign-In could not complete ($detail). Try \"Sign in via Browser (Google)\" below or \"Continue without signing in\"."
+                                        "Google Sign-In could not complete ($detail)."
                                     } else {
-                                        "Google Sign-In was dismissed. Try \"Sign in via Browser (Google)\" below or \"Continue without signing in\"."
+                                        "Google Sign-In was cancelled."
                                     }
                                 }
                             )
@@ -614,7 +580,7 @@ fun AuthScreen(
                             disabledContainerColor = palette.surfaceVariant,
                             disabledContentColor = palette.textMuted
                         ),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 52.dp)
@@ -628,143 +594,44 @@ fun AuthScreen(
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
-                                text = if (isCheckingSession) "Checking Google session..." else "Signing in...",
+                                text = stringResource(
+                                    if (isCheckingSession) R.string.auth_checking_session
+                                    else R.string.auth_signing_in
+                                ),
                                 fontWeight = FontWeight.Bold
                             )
                         } else {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.Login,
-                                contentDescription = "Sign in with Google",
+                                contentDescription = stringResource(R.string.auth_sign_in_google),
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
-                                text = "Sign in with Google",
-                                fontWeight = FontWeight.ExtraBold,
+                                text = stringResource(R.string.auth_sign_in_google),
+                                fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp
                             )
                         }
                     }
 
-                    OutlinedButton(
-                        onClick = {
-                            errorMessage = null
-                            isSigningIn = true
-                            onBrowserGoogleSignInClicked(
-                                context = context,
-                                onAuthSuccess = {
-                                    isSigningIn = false
-                                    onAuthSuccess()
-                                },
-                                onAuthError = { msg ->
-                                    isSigningIn = false
-                                    errorMessage = msg
-                                },
-                                scope = coroutineScope
-                            )
-                        },
-                        enabled = !isBusy,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, palette.accentPrimary.copy(alpha = 0.55f)),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .testTag("google_browser_sign_in_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Language,
-                            contentDescription = "Sign in via Browser (Google)",
-                            tint = palette.accentPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Sign in via Browser (Google)",
-                            color = palette.textPrimary,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 14.sp
-                        )
-                    }
-
-                    OutlinedButton(
+                    TextButton(
                         onClick = onContinueWithoutSignIn,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, palette.border),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
                             .testTag("continue_without_sign_in_button")
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.PersonOutline,
-                            contentDescription = null,
-                            tint = palette.textSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Continue without signing in",
-                            color = palette.textPrimary,
+                            text = stringResource(R.string.auth_continue_guest),
+                            color = palette.textSecondary,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 14.sp
                         )
                     }
                 }
             }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Text(
-                text = "Your projects stay private and are scoped strictly to your Google account.",
-                style = MaterialTheme.typography.labelSmall,
-                color = palette.textMuted,
-                textAlign = TextAlign.Center
-            )
-        }
-    }
-}
-
-@Composable
-private fun AuthFeatureRow(
-    icon: ImageVector,
-    tint: Color,
-    title: String,
-    subtitle: String
-) {
-    val palette = studioPalette()
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Surface(
-            shape = CircleShape,
-            color = tint.copy(alpha = 0.14f),
-            border = androidx.compose.foundation.BorderStroke(1.dp, tint.copy(alpha = 0.35f)),
-            modifier = Modifier.size(34.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = tint,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelLarge,
-                color = palette.textPrimary,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = palette.textMuted,
-                fontSize = 11.sp
-            )
         }
     }
 }

@@ -59,4 +59,22 @@
     <string name="auth_continue_guest">Continue without signing in</string>
     <string name="auth_checking_session">Checking Google session…</string>
     <string name="auth_signing_in">Signing in…</string>
+    <string name="dock_clip_outline">Outline</string>
+    <string name="clip_outline_title">Clip Outline</string>
+    <string name="clip_outline_enable">Enable Outline</string>
+    <string name="clip_outline_color">Outline Color</string>
+    <string name="clip_outline_width">Thickness</string>
+    <string name="clip_outline_opacity">Opacity</string>
+    <string name="clip_outline_radius">Corner Radius</string>
+    <string name="clip_outline_remove">Remove</string>
+    <string name="clip_outline_apply">Apply</string>
+    <string name="add_layer_action">+ Layer</string>
+    <string name="add_layer_dialog_title">Add New Layer</string>
+    <string name="video_settings_title">Video Settings</string>
+    <string name="video_settings_subtitle">Adjust resolution, FPS, aspect ratio, and backdrop live.</string>
+    <string name="video_settings_resolution">Resolution</string>
+    <string name="video_settings_frame_rate">Frame Rate</string>
+    <string name="video_settings_aspect_ratio">Aspect Ratio</string>
+    <string name="video_settings_background">Canvas Background</string>
+    <string name="video_settings_apply">Apply Changes</string>
 </resources>

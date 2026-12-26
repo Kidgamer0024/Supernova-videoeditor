@@ -15,6 +15,7 @@ import com.kidgamer0022.VEXORA1.vfx.pro.model.ChannelCurve
 import com.kidgamer0022.VEXORA1.vfx.pro.model.ChromaKeyConfig
 import com.kidgamer0022.VEXORA1.vfx.pro.model.ClipBlendMode
 import com.kidgamer0022.VEXORA1.vfx.pro.model.ClipItem
+import com.kidgamer0022.VEXORA1.vfx.pro.model.ClipOutlineConfig
 import com.kidgamer0022.VEXORA1.vfx.pro.model.ClipMarker
 import com.kidgamer0022.VEXORA1.vfx.pro.model.ClipTransition
 import com.kidgamer0022.VEXORA1.vfx.pro.model.ClipType
@@ -373,6 +374,16 @@ object ProjectJsonCodec {
                 put("midpoint", gc.midpoint.toDouble())
                 put("opacity", gc.opacity.toDouble())
                 put("animateSpeed", gc.animateSpeed.toDouble())
+            })
+        }
+
+        clip.outlineConfig?.let { oc ->
+            obj.put("outlineConfig", JSONObject().apply {
+                put("enabled", oc.enabled)
+                put("colorHex", oc.colorHex)
+                put("widthDp", oc.widthDp.toDouble())
+                put("opacity", oc.opacity.toDouble())
+                put("cornerRadiusDp", oc.cornerRadiusDp.toDouble())
             })
         }
 
@@ -852,6 +863,15 @@ object ProjectJsonCodec {
                 animateSpeed = gc.optDouble("animateSpeed", 0.0).toFloat().coerceIn(0f, 3f)
             )
         }
+        val outlineConfig = obj.optJSONObject("outlineConfig")?.let { oc ->
+            ClipOutlineConfig(
+                enabled = oc.optBoolean("enabled", false),
+                colorHex = oc.optLong("colorHex", 0xFFFFFFFFL),
+                widthDp = oc.optDouble("widthDp", 4.0).toFloat().coerceIn(0.5f, 32f),
+                opacity = oc.optDouble("opacity", 1.0).toFloat().coerceIn(0f, 1f),
+                cornerRadiusDp = oc.optDouble("cornerRadiusDp", 0.0).toFloat().coerceIn(0f, 80f)
+            )
+        }
         val elementParamKeyframes = obj.optJSONObject("elementParamKeyframes")?.let {
             decodeParamKeyframeMap(it)
         } ?: emptyMap()
@@ -1245,6 +1265,7 @@ object ProjectJsonCodec {
             stabilizationConfig = stabilizationConfig,
             multiCamConfig = multiCamConfig,
             gradientConfig = gradientConfig,
+            outlineConfig = outlineConfig,
             elementParamKeyframes = elementParamKeyframes,
             zOrder = obj.optInt("zOrder", 0)
         )

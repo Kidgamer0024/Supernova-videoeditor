@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BorderOuter
 import androidx.compose.material.icons.filled.Compare
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Edit
@@ -118,6 +119,7 @@ enum class EditorDockOption(
     CLIP_SPEED("clip_speed", clipSelectedOnly = true),
     CLIP_CROP("clip_crop", clipSelectedOnly = true),
     CLIP_MASK("clip_mask", clipSelectedOnly = true),
+    CLIP_OUTLINE("clip_outline", clipSelectedOnly = true),
     CLIP_DUPLICATE("clip_duplicate", clipSelectedOnly = true),
     CLIP_REPLACE("clip_replace", clipSelectedOnly = true),
     CLIP_FREEZE("clip_freeze", clipSelectedOnly = true),
@@ -191,6 +193,7 @@ enum class EditorDockOption(
             CLIP_SPLIT,
             CLIP_TRANSFORM,
             CLIP_MASK,
+            CLIP_OUTLINE,
             CLIP_LAYER_UP,
             CLIP_VOLUME,
             CLIP_ANIMATIONS,
@@ -231,6 +234,7 @@ enum class EditorDockOption(
             CLIP_SPLIT,
             CLIP_TRANSFORM,
             CLIP_MASK,
+            CLIP_OUTLINE,
             CLIP_VOLUME,
             CLIP_SPEED,
             FILTERS,
@@ -317,6 +321,7 @@ fun EditorBottomBar(
     isSelectedClipReversed: Boolean = false,
     isTransformActive: Boolean = false,
     isMaskActive: Boolean = false,
+    isOutlineActive: Boolean = false,
     is4kUpscaled: Boolean,
     isAiProcessing: Boolean,
     isSimpleMode: Boolean = false,
@@ -575,6 +580,16 @@ fun EditorBottomBar(
                             ) { glyphColor ->
                                 ClipLayerUpGlyph(color = glyphColor, modifier = Modifier.size(22.dp))
                             }
+                        }
+                        EditorDockOption.CLIP_OUTLINE -> {
+                            StandardDockItem(
+                                tag = option.tag,
+                                label = stringResource(R.string.dock_clip_outline),
+                                icon = Icons.Default.BorderOuter,
+                                tint = if (isOutlineActive) dockAccent else dockIconSlate,
+                                isActive = isOutlineActive,
+                                onClick = { onOptionClick(option) }
+                            )
                         }
                         EditorDockOption.CLIP_VOLUME -> {
                             CustomGlyphDockItem(

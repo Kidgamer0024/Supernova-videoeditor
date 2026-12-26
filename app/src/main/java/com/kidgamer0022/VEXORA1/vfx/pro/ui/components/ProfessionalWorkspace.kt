@@ -118,6 +118,7 @@ import com.kidgamer0022.VEXORA1.vfx.pro.model.ClipType
 import com.kidgamer0022.VEXORA1.vfx.pro.model.ExportResolution
 import com.kidgamer0022.VEXORA1.vfx.pro.model.FrameRate
 import com.kidgamer0022.VEXORA1.vfx.pro.model.Project
+import com.kidgamer0022.VEXORA1.vfx.pro.model.TrackType
 import com.kidgamer0022.VEXORA1.vfx.pro.ui.EditorToolTab
 import com.kidgamer0022.VEXORA1.vfx.pro.ui.EditorViewModel
 import com.kidgamer0022.VEXORA1.vfx.pro.ui.theme.studioPalette
@@ -140,6 +141,7 @@ fun ProfessionalTopWorkstationBar(
     onOpenThemes: () -> Unit,
     onOpenMediaLibrary: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenVideoSettings: (() -> Unit)? = null,
     onExportClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -343,6 +345,16 @@ fun ProfessionalTopWorkstationBar(
                             )
                         }
                     }
+                }
+
+                if (onOpenVideoSettings != null) {
+                    ProTopIconButton(
+                        icon = Icons.Default.Tune,
+                        contentDescription = "Video Settings (${project.aspectRatio.ratioText})",
+                        tint = palette.accentPrimary,
+                        onClick = onOpenVideoSettings,
+                        tag = "pro_top_video_settings_button"
+                    )
                 }
 
                 // Undo / Redo
@@ -925,6 +937,30 @@ fun ProfessionalWorkspace(
                                     Text("Layers", color = palette.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
+
+                            Surface(
+                                color = palette.accentPrimary.copy(alpha = 0.14f),
+                                shape = uiConfig.chipShape,
+                                border = BorderStroke(strokeWidth, palette.accentPrimary.copy(alpha = 0.55f)),
+                                modifier = Modifier
+                                    .clip(uiConfig.chipShape)
+                                    .clickable { viewModel.addTrack(TrackType.OVERLAY, null) }
+                                    .testTag("pro_tl_add_layer_btn")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Add,
+                                        contentDescription = "Add New Layer",
+                                        tint = palette.accentPrimary,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Text("Layer", color = palette.accentPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
                         }
                     }
 
@@ -972,6 +1008,7 @@ fun ProfessionalWorkspace(
                         onMoveClipLayerDown = { id -> viewModel.moveClipLayerDown(id) },
                         onRenameTrack = { id, newName -> viewModel.renameTrack(id, newName) },
                         onDeleteTrack = { id -> viewModel.deleteTrack(id) },
+                        onAddTrack = { type, name -> viewModel.addTrack(type, name) },
                         onMoveClipTiming = { id, s, d -> viewModel.moveClipTimingFromOptions(id, s, d) },
                         onMoveEffectWindow = { clipId, fxId, s, d -> viewModel.moveEffectWindow(clipId, fxId, s, d) },
                         selectedEffectId = viewModel.selectedEffectId.collectAsState().value,

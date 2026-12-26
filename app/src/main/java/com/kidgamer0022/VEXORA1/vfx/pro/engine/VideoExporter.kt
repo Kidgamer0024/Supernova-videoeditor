@@ -1383,6 +1383,29 @@ object VideoExporter {
                     canvas.restoreToCount(vecColorLayerId)
                 }
 
+                val outline = clip.outlineConfig
+                if (outline != null && outline.enabled && outline.widthDp > 0f && outline.opacity > 0.005f &&
+                    clip.type != ClipType.AUDIO && clip.type != ClipType.CAMERA && clip.type != ClipType.NULL_OBJECT
+                ) {
+                    val strokePx = (outline.widthDp * scaleRef).coerceAtLeast(1f)
+                    val radiusPx = (outline.cornerRadiusDp * scaleRef).coerceAtLeast(0f)
+                    val outlineAlpha = (outline.opacity * passOpacity * 255f).toInt().coerceIn(0, 255)
+                    val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        style = Paint.Style.STROKE
+                        strokeWidth = strokePx
+                        color = (outline.colorHex.toInt() and 0x00FFFFFF) or (outlineAlpha shl 24)
+                    }
+                    canvas.drawRoundRect(
+                        -clipBoundW / 2f,
+                        -clipBoundH / 2f,
+                        clipBoundW / 2f,
+                        clipBoundH / 2f,
+                        radiusPx,
+                        radiusPx,
+                        outlinePaint
+                    )
+                }
+
                 val activeEffects = clip.effects
                     .filter { it.isActiveAt(clipLocalMs) }
                     .map { it.evaluateAt(clipLocalMs) }

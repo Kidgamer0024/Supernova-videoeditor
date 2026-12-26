@@ -278,34 +278,42 @@ class MotionCutTest {
         val repo = ProjectRepository(seedSampleProjects = true)
         assertFalse(repo.canUndo.value)
 
-        val initialClipsCount = repo.currentProject.value.tracks.first().clips.size
+        val initialTrackCount = repo.currentProject.value.tracks.size
+        val initialClipsCount = repo.currentProject.value.tracks.flatMap { it.clips }.size
         val targetClip = repo.currentProject.value.tracks.first().clips.first()
 
-        // 1. Duplicate clip
-        repo.duplicateClip(targetClip.id)
-        val afterDupClipsCount = repo.currentProject.value.tracks.first().clips.size
-        assertEquals(initialClipsCount + 1, afterDupClipsCount)
+        // 1. Duplicate clip onto a new layer at the same startTimeMs
+        val duplicatedId = repo.duplicateClip(targetClip.id)
+        assertNotNull(duplicatedId)
+        assertEquals(initialTrackCount + 1, repo.currentProject.value.tracks.size)
+        assertEquals(initialClipsCount + 1, repo.currentProject.value.tracks.flatMap { it.clips }.size)
+        val duplicatedClip = repo.currentProject.value.findClip(duplicatedId!!)
+        assertNotNull(duplicatedClip)
+        assertEquals(targetClip.startTimeMs, duplicatedClip!!.startTimeMs)
+        assertTrue(targetClip.trackId != duplicatedClip.trackId)
         assertTrue(repo.canUndo.value)
 
         // 2. Undo duplication
         val undoneDesc = repo.undo()
-        assertEquals("Duplicate Clip", undoneDesc)
-        assertEquals(initialClipsCount, repo.currentProject.value.tracks.first().clips.size)
+        assertEquals("Duplicate '${targetClip.title}' to New Layer", undoneDesc)
+        assertEquals(initialTrackCount, repo.currentProject.value.tracks.size)
+        assertEquals(initialClipsCount, repo.currentProject.value.tracks.flatMap { it.clips }.size)
         assertTrue(repo.canRedo.value)
 
         // 3. Redo duplication
         val redoneDesc = repo.redo()
-        assertEquals("Duplicate Clip", redoneDesc)
-        assertEquals(initialClipsCount + 1, repo.currentProject.value.tracks.first().clips.size)
+        assertEquals("Duplicate '${targetClip.title}' to New Layer", redoneDesc)
+        assertEquals(initialTrackCount + 1, repo.currentProject.value.tracks.size)
+        assertEquals(initialClipsCount + 1, repo.currentProject.value.tracks.flatMap { it.clips }.size)
 
         // 4. Delete clip
         repo.deleteClip(targetClip.id)
-        assertFalse(repo.currentProject.value.tracks.first().clips.any { it.id == targetClip.id })
+        assertFalse(repo.currentProject.value.tracks.flatMap { it.clips }.any { it.id == targetClip.id })
 
         // 5. Undo deletion
         val undoDeleteDesc = repo.undo()
         assertNotNull(undoDeleteDesc)
-        assertTrue(repo.currentProject.value.tracks.first().clips.any { it.id == targetClip.id })
+        assertTrue(repo.currentProject.value.tracks.flatMap { it.clips }.any { it.id == targetClip.id })
     }
 
     @Test
@@ -6446,5 +6454,84 @@ class MotionCutTest {
             includeAddButton = true
         )
         assertTrue(stdSelectedOptions.contains(com.kidgamer0022.VEXORA1.vfx.pro.ui.components.EditorDockOption.ADD))
+    }
+
+    @Test
+    fun testDuplicateToNewLayerAddLayerOutlineAndVideoSettings() {
+        val repo = ProjectRepository(seedSampleProjects = true)
+        val vm = com.kidgamer0022.VEXORA1.vfx.pro.ui.EditorViewModel(repository = repo)
+
+        // 1. Duplicate clip creates a new Track layer at the same start time with higher zOrder
+        val originalTrack = vm.currentProject.value.tracks.first { it.clips.isNotEmpty() }
+        val originalClip = originalTrack.clips.first()
+        val tracksBeforeDup = vm.currentProject.value.tracks.size
+        val dupId = vm.duplicateClip(originalClip.id)
+        assertNotNull(dupId)
+        val afterDupProject = vm.currentProject.value
+        assertEquals(tracksBeforeDup + 1, afterDupProject.tracks.size)
+        val dupClip = afterDupProject.findClip(dupId!!)!!
+        val dupTrack = afterDupProject.findTrackForClip(dupId)!!
+        assertTrue(originalTrack.id != dupTrack.id)
+        assertEquals(originalClip.startTimeMs, dupClip.startTimeMs)
+        assertTrue(dupClip.zOrder > originalClip.zOrder)
+        assertEquals(dupId, vm.selectedClipId.value)
+
+        // 2. Explicitly adding a new layer inserts an empty track with the requested type & name
+        val tracksBeforeAdd = vm.currentProject.value.tracks.size
+        val addedOverlay = vm.addTrack(com.kidgamer0022.VEXORA1.vfx.pro.model.TrackType.OVERLAY)
+        assertEquals(tracksBeforeAdd + 1, vm.currentProject.value.tracks.size)
+        assertEquals(com.kidgamer0022.VEXORA1.vfx.pro.model.TrackType.OVERLAY, addedOverlay.type)
+        assertTrue(addedOverlay.clips.isEmpty())
+
+        val addedAudio = vm.addTrack(com.kidgamer0022.VEXORA1.vfx.pro.model.TrackType.AUDIO, "SFX Bed")
+        assertEquals("SFX Bed", addedAudio.name)
+        assertEquals(com.kidgamer0022.VEXORA1.vfx.pro.model.TrackType.AUDIO, vm.currentProject.value.tracks.last().type)
+
+        // 3. Clip outline updates and round-trips through ProjectJsonCodec
+        val outline = com.kidgamer0022.VEXORA1.vfx.pro.model.ClipOutlineConfig(
+            enabled = true,
+            colorHex = 0xFF00E5FFL,
+            widthDp = 7.5f,
+            opacity = 0.85f,
+            cornerRadiusDp = 18f
+        )
+        vm.updateClipOutline(dupId, outline)
+        assertEquals(outline, vm.currentProject.value.findClip(dupId)?.outlineConfig)
+
+        val decoded = com.kidgamer0022.VEXORA1.vfx.pro.data.local.ProjectJsonCodec.decode(
+            com.kidgamer0022.VEXORA1.vfx.pro.data.local.ProjectJsonCodec.encode(vm.currentProject.value)
+        )!!
+        val decodedOutline = decoded.findClip(dupId)?.outlineConfig
+        assertNotNull(decodedOutline)
+        assertTrue(decodedOutline!!.enabled)
+        assertEquals(0xFF00E5FFL, decodedOutline.colorHex)
+        assertEquals(7.5f, decodedOutline.widthDp, 0.01f)
+        assertEquals(0.85f, decodedOutline.opacity, 0.01f)
+        assertEquals(18f, decodedOutline.cornerRadiusDp, 0.01f)
+
+        // Bottom dock exposes CLIP_OUTLINE in both Standard and Simple modes when clip selected
+        val stdDock = com.kidgamer0022.VEXORA1.vfx.pro.ui.components.EditorDockOption.forSelectionState(
+            hasSelectedClip = true,
+            isSimpleMode = false
+        )
+        val simpleDock = com.kidgamer0022.VEXORA1.vfx.pro.ui.components.EditorDockOption.forSelectionState(
+            hasSelectedClip = true,
+            isSimpleMode = true
+        )
+        assertTrue(stdDock.contains(com.kidgamer0022.VEXORA1.vfx.pro.ui.components.EditorDockOption.CLIP_OUTLINE))
+        assertTrue(simpleDock.contains(com.kidgamer0022.VEXORA1.vfx.pro.ui.components.EditorDockOption.CLIP_OUTLINE))
+
+        // 4. Changing project video settings while editing updates all four properties live
+        vm.updateProjectVideoSettings(
+            resolution = com.kidgamer0022.VEXORA1.vfx.pro.model.ExportResolution.UHD_4K,
+            frameRate = com.kidgamer0022.VEXORA1.vfx.pro.model.FrameRate.FPS_24,
+            aspectRatio = com.kidgamer0022.VEXORA1.vfx.pro.model.AspectRatio.LANDSCAPE_16_9,
+            previewBgColorHex = 0xFF101820L
+        )
+        val updatedProj = vm.currentProject.value
+        assertEquals(com.kidgamer0022.VEXORA1.vfx.pro.model.ExportResolution.UHD_4K, updatedProj.resolution)
+        assertEquals(com.kidgamer0022.VEXORA1.vfx.pro.model.FrameRate.FPS_24, updatedProj.frameRate)
+        assertEquals(com.kidgamer0022.VEXORA1.vfx.pro.model.AspectRatio.LANDSCAPE_16_9, updatedProj.aspectRatio)
+        assertEquals(0xFF101820L, updatedProj.previewBgColorHex)
     }
 }

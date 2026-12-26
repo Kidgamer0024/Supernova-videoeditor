@@ -549,6 +549,14 @@ data class MultiCamConfig(
     val angles: List<MultiCamAngle> = emptyList()
 )
 
+data class ClipOutlineConfig(
+    val enabled: Boolean = false,
+    val colorHex: Long = 0xFFFFFFFFL,
+    val widthDp: Float = 4f,
+    val opacity: Float = 1.0f,
+    val cornerRadiusDp: Float = 0f
+)
+
 data class ClipItem(
     val id: String = UUID.randomUUID().toString(),
     val trackId: String = "",
@@ -594,6 +602,7 @@ data class ClipItem(
     val stabilizationConfig: StabilizationConfig? = null,
     val multiCamConfig: MultiCamConfig? = null,
     val gradientConfig: GradientConfig? = null,
+    val outlineConfig: ClipOutlineConfig? = null,
     val elementParamKeyframes: Map<String, List<Keyframe>> = emptyMap(),
     val zOrder: Int = 0
 ) {

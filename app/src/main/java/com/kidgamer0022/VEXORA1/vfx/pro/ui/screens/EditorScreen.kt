@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -98,6 +99,7 @@ import com.kidgamer0022.VEXORA1.vfx.pro.ui.components.AiCreatorSuiteDialog
 import com.kidgamer0022.VEXORA1.vfx.pro.ui.components.AiSuiteTab
 import com.kidgamer0022.VEXORA1.vfx.pro.ui.components.CameraTrackerPanel
 import com.kidgamer0022.VEXORA1.vfx.pro.ui.components.ClipAnimationsDialog
+import com.kidgamer0022.VEXORA1.vfx.pro.ui.components.ClipOutlineDialog
 import com.kidgamer0022.VEXORA1.vfx.pro.ui.components.ClipSpeedPanel
 import com.kidgamer0022.VEXORA1.vfx.pro.ui.components.ClipVolumeDialog
 import com.kidgamer0022.VEXORA1.vfx.pro.ui.components.ColorGradingMainPanel
@@ -122,6 +124,7 @@ import com.kidgamer0022.VEXORA1.vfx.pro.ui.components.ProHubTab
 import com.kidgamer0022.VEXORA1.vfx.pro.ui.components.ProStudioHubDialog
 import com.kidgamer0022.VEXORA1.vfx.pro.ui.components.ProfessionalTopWorkstationBar
 import com.kidgamer0022.VEXORA1.vfx.pro.ui.components.ProfessionalWorkspace
+import com.kidgamer0022.VEXORA1.vfx.pro.ui.components.ProjectVideoSettingsDialog
 import com.kidgamer0022.VEXORA1.vfx.pro.ui.components.RigOptionsPanel
 import com.kidgamer0022.VEXORA1.vfx.pro.ui.components.ScopesVisualizer
 import com.kidgamer0022.VEXORA1.vfx.pro.ui.components.SettingsDialog
@@ -211,6 +214,8 @@ fun EditorScreen(
     var showAdd3DModelDialog by remember { mutableStateOf(false) }
     var showThemePicker by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
+    var showVideoSettingsDialog by remember { mutableStateOf(false) }
+    var showOutlineDialog by remember { mutableStateOf(false) }
     var showVideoLibrarySheet by remember { mutableStateOf(false) }
     var activeProHubTab by remember { mutableStateOf<ProHubTab?>(null) }
     var activeAiSuiteTab by remember { mutableStateOf<AiSuiteTab?>(null) }
@@ -373,6 +378,7 @@ fun EditorScreen(
                         isSelectedClipReversed = selectedClip?.isReversed == true,
                         isTransformActive = activeToolTab == EditorToolTab.TRANSFORM,
                         isMaskActive = activeToolTab == EditorToolTab.MASKING,
+                        isOutlineActive = selectedClip?.outlineConfig?.enabled == true,
                         is4kUpscaled = project.resolution == ExportResolution.UHD_4K,
                         isAiProcessing = isAiProcessing,
                         isSimpleMode = isSimpleUi,
@@ -408,6 +414,9 @@ fun EditorScreen(
                                 EditorDockOption.CLIP_SPEED -> viewModel.setToolTab(EditorToolTab.SPEED)
                                 EditorDockOption.CLIP_CROP -> viewModel.setShowLayoutDialog(true)
                                 EditorDockOption.CLIP_MASK -> viewModel.setToolTab(EditorToolTab.MASKING)
+                                EditorDockOption.CLIP_OUTLINE -> {
+                                    if (selectedClip != null) showOutlineDialog = true
+                                }
                                 EditorDockOption.CLIP_DUPLICATE -> viewModel.duplicateSelectedClip()
                                 EditorDockOption.CLIP_REPLACE -> viewModel.openReplaceClipPicker()
                                 EditorDockOption.CLIP_FREEZE -> activeFocusedTool = ActiveFocusedTool.FREEZE_FRAME
@@ -471,6 +480,7 @@ fun EditorScreen(
                     onOpenThemes = { showThemePicker = true },
                     onOpenMediaLibrary = { showVideoLibrarySheet = true },
                     onOpenSettings = { showSettingsDialog = true },
+                    onOpenVideoSettings = { showVideoSettingsDialog = true },
                     onExportClick = { viewModel.setShowExport(true) }
                 )
             } else {
@@ -694,6 +704,27 @@ fun EditorScreen(
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
                                         softWrap = false
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                color = palette.surfaceVariant,
+                                shape = RoundedCornerShape(6.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, palette.border),
+                                modifier = Modifier
+                                    .clickable { showVideoSettingsDialog = true }
+                                    .testTag("editor_video_settings_button")
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Tune,
+                                        contentDescription = "Video Settings",
+                                        tint = palette.accentPrimary,
+                                        modifier = Modifier.size(15.dp)
                                     )
                                 }
                             }
@@ -986,6 +1017,7 @@ fun EditorScreen(
                                 onMoveClipLayerDown = { id -> viewModel.moveClipLayerDown(id) },
                                 onRenameTrack = { id, newName -> viewModel.renameTrack(id, newName) },
                                 onDeleteTrack = { id -> viewModel.deleteTrack(id) },
+                                onAddTrack = { type, name -> viewModel.addTrack(type, name) },
                                 onMoveClipTiming = { id, s, d -> viewModel.moveClipTimingFromOptions(id, s, d) },
                                 onMoveEffectWindow = { clipId, fxId, s, d -> viewModel.moveEffectWindow(clipId, fxId, s, d) },
                                 selectedEffectId = selectedEffectId,
@@ -1580,11 +1612,41 @@ fun EditorScreen(
                     showSettingsDialog = false
                     showVideoLibrarySheet = true
                 },
+                onOpenVideoSettings = {
+                    showSettingsDialog = false
+                    showVideoSettingsDialog = true
+                },
                 onOpenAiAssistant = {
                     showSettingsDialog = false
                     activeAiSuiteTab = AiSuiteTab.ASSISTANT
                 },
                 onDismiss = { showSettingsDialog = false }
+            )
+        }
+
+        if (showVideoSettingsDialog) {
+            ProjectVideoSettingsDialog(
+                project = project,
+                onApply = { resolution, frameRate, aspectRatio, bgColorHex ->
+                    viewModel.updateProjectVideoSettings(
+                        resolution = resolution,
+                        frameRate = frameRate,
+                        aspectRatio = aspectRatio,
+                        previewBgColorHex = bgColorHex
+                    )
+                },
+                onDismiss = { showVideoSettingsDialog = false }
+            )
+        }
+
+        val outlineTarget = selectedClip
+        if (showOutlineDialog && outlineTarget != null) {
+            ClipOutlineDialog(
+                clip = outlineTarget,
+                onApply = { outline ->
+                    viewModel.updateClipOutline(outlineTarget.id, outline)
+                },
+                onDismiss = { showOutlineDialog = false }
             )
         }
 

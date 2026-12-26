@@ -45,6 +45,7 @@ import com.kidgamer0022.VEXORA1.vfx.pro.model.AspectRatio
 import com.kidgamer0022.VEXORA1.vfx.pro.model.BatchExportJob
 import com.kidgamer0022.VEXORA1.vfx.pro.model.ClipBlendMode
 import com.kidgamer0022.VEXORA1.vfx.pro.model.ClipItem
+import com.kidgamer0022.VEXORA1.vfx.pro.model.ClipOutlineConfig
 import com.kidgamer0022.VEXORA1.vfx.pro.model.ClipTransition
 import com.kidgamer0022.VEXORA1.vfx.pro.model.CloudProject
 import com.kidgamer0022.VEXORA1.vfx.pro.model.ColorGradingSettings
@@ -1317,9 +1318,15 @@ class EditorViewModel(
         syncCurrentProjectToCloud()
     }
 
-    fun duplicateClip(clipId: String) {
-        repository.duplicateClip(clipId)
+    fun duplicateClip(clipId: String): String? {
+        val title = currentProject.value.findClip(clipId)?.title ?: "Clip"
+        val newClipId = repository.duplicateClip(clipId)
+        if (newClipId != null) {
+            _selectedClipId.value = newClipId
+            _undoToastMessage.value = "Duplicated '$title' to new layer"
+        }
         syncCurrentProjectToCloud()
+        return newClipId
     }
 
     fun deleteClip(clipId: String) {
@@ -2857,13 +2864,10 @@ class EditorViewModel(
 
     fun duplicateSelectedClip() {
         val clipId = resolveTargetClipId() ?: return
-        val beforeIds = currentProject.value.tracks.flatMap { it.clips }.map { it.id }.toSet()
-        duplicateClip(clipId)
-        val created = currentProject.value.tracks.flatMap { it.clips }.firstOrNull { it.id !in beforeIds }
-        if (created != null) {
-            _selectedClipId.value = created.id
+        val newClipId = duplicateClip(clipId)
+        if (newClipId != null) {
+            _selectedClipId.value = newClipId
         }
-        _undoToastMessage.value = "Duplicated clip"
     }
 
     fun deleteSelectedClip() {
@@ -2990,6 +2994,19 @@ class EditorViewModel(
         syncCurrentProjectToCloud()
     }
 
+    fun addTrack(type: TrackType, customName: String? = null): Track {
+        val created = repository.addTrack(type, customName)
+        _undoToastMessage.value = "Added layer '${created.name}'"
+        syncCurrentProjectToCloud()
+        return created
+    }
+
+    fun updateClipOutline(clipId: String, outline: ClipOutlineConfig?) {
+        repository.updateClipOutline(clipId, outline)
+        _undoToastMessage.value = if (outline?.enabled == true) "Outline updated" else "Outline removed"
+        syncCurrentProjectToCloud()
+    }
+
     fun setProjectResolution(resolution: ExportResolution) {
         val cur = currentProject.value
         if (cur.resolution == resolution) return
@@ -3010,6 +3027,43 @@ class EditorViewModel(
         )
         playbackEngine.setTargetFps(frameRate.fps.coerceIn(24, 120))
         _undoToastMessage.value = "Timeline frame rate: ${frameRate.fps} FPS"
+        syncCurrentProjectToCloud()
+    }
+
+    fun setProjectAspectRatio(aspectRatio: AspectRatio) {
+        val cur = currentProject.value
+        if (cur.aspectRatio == aspectRatio) return
+        repository.updateCurrentProject(
+            cur.copy(aspectRatio = aspectRatio),
+            "Set Aspect Ratio ${aspectRatio.ratioText}"
+        )
+        _undoToastMessage.value = "Aspect ratio: ${aspectRatio.ratioText}"
+        syncCurrentProjectToCloud()
+    }
+
+    fun updateProjectVideoSettings(
+        resolution: ExportResolution,
+        frameRate: FrameRate,
+        aspectRatio: AspectRatio,
+        previewBgColorHex: Long?
+    ) {
+        val cur = currentProject.value
+        if (cur.resolution == resolution &&
+            cur.frameRate == frameRate &&
+            cur.aspectRatio == aspectRatio &&
+            cur.previewBgColorHex == previewBgColorHex
+        ) return
+        repository.updateCurrentProject(
+            cur.copy(
+                resolution = resolution,
+                frameRate = frameRate,
+                aspectRatio = aspectRatio,
+                previewBgColorHex = previewBgColorHex
+            ),
+            "Update Video Settings"
+        )
+        playbackEngine.setTargetFps(frameRate.fps.coerceIn(24, 120))
+        _undoToastMessage.value = "Updated: ${resolution.label} • ${frameRate.fps} FPS • ${aspectRatio.ratioText}"
         syncCurrentProjectToCloud()
     }
 

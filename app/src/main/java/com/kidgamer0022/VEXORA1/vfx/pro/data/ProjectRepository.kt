@@ -8,6 +8,7 @@ import com.kidgamer0022.VEXORA1.vfx.pro.engine.KeyframeEvaluator
 import com.kidgamer0022.VEXORA1.vfx.pro.model.AnimatableProperty
 import com.kidgamer0022.VEXORA1.vfx.pro.model.AspectRatio
 import com.kidgamer0022.VEXORA1.vfx.pro.model.ClipItem
+import com.kidgamer0022.VEXORA1.vfx.pro.model.ClipOutlineConfig
 import com.kidgamer0022.VEXORA1.vfx.pro.model.ColorGradingSettings
 import com.kidgamer0022.VEXORA1.vfx.pro.model.EasingType
 import com.kidgamer0022.VEXORA1.vfx.pro.model.ExportResolution
@@ -758,20 +759,53 @@ class ProjectRepository(
         }
     }
 
-    fun duplicateClip(clipId: String) {
+    fun duplicateClip(clipId: String): String? {
         val cur = _currentProject.value
-        val updatedTracks = cur.tracks.map { track ->
-            val clip = track.clips.find { it.id == clipId }
-            if (clip != null) {
-                val duplicated = clip.copy(
-                    id = UUID.randomUUID().toString(),
-                    title = "${clip.title} (Copy)",
-                    startTimeMs = clip.endTimeMs + 200L
-                )
-                track.copy(clips = track.clips + duplicated)
-            } else track
+        val sourceTrackIdx = cur.tracks.indexOfFirst { track -> track.clips.any { it.id == clipId } }
+        if (sourceTrackIdx < 0) return null
+        val sourceTrack = cur.tracks[sourceTrackIdx]
+        val clip = sourceTrack.clips.find { it.id == clipId } ?: return null
+
+        val newTrackType = if (sourceTrack.type == TrackType.MAIN_VIDEO) TrackType.OVERLAY else sourceTrack.type
+        val existingNames = cur.tracks.map { it.name.lowercase() }.toSet()
+        val baseCopyName = "${sourceTrack.name} Copy"
+        val newTrackName = if (baseCopyName.lowercase() !in existingNames) {
+            baseCopyName
+        } else {
+            var idx = 2
+            while ("${sourceTrack.name} Copy $idx".lowercase() in existingNames) {
+                idx++
+            }
+            "${sourceTrack.name} Copy $idx"
         }
-        updateCurrentProject(cur.copy(tracks = updatedTracks), "Duplicate Clip")
+
+        val maxZOrder = cur.tracks.flatMap { it.clips }.maxOfOrNull { it.zOrder } ?: 0
+        val newTrackId = UUID.randomUUID().toString()
+        val duplicated = clip.copy(
+            id = UUID.randomUUID().toString(),
+            trackId = newTrackId,
+            title = "${clip.title} (Copy)",
+            startTimeMs = clip.startTimeMs,
+            zOrder = if (newTrackType == TrackType.AUDIO) clip.zOrder else maxZOrder + 1
+        )
+        val newTrack = Track(
+            id = newTrackId,
+            name = newTrackName,
+            type = newTrackType,
+            clips = listOf(duplicated)
+        )
+        val updatedTracks = cur.tracks.toMutableList().apply {
+            add(sourceTrackIdx + 1, newTrack)
+        }
+        updateCurrentProject(cur.copy(tracks = updatedTracks), "Duplicate '${clip.title}' to New Layer")
+        return duplicated.id
+    }
+
+    fun updateClipOutline(clipId: String, outline: ClipOutlineConfig?) {
+        val label = if (outline?.enabled == true) "Update Clip Outline" else "Remove Clip Outline"
+        updateClip(clipId, label) { clip ->
+            clip.copy(outlineConfig = outline)
+        }
     }
 
     fun deleteClip(clipId: String) {
@@ -2417,6 +2451,40 @@ class ProjectRepository(
         }
         updateCurrentProject(cur.copy(tracks = updatedTracks), "Rename Layer '$cleaned'")
         return true
+    }
+
+    fun addTrack(type: TrackType, customName: String? = null): Track {
+        val cur = _currentProject.value
+        val cleanedCustom = customName?.trim()?.take(48).orEmpty()
+        val existingCount = cur.tracks.count { it.type == type }
+        val existingNames = cur.tracks.map { it.name.lowercase() }.toSet()
+        val trackName = if (cleanedCustom.isNotEmpty()) {
+            cleanedCustom
+        } else {
+            var num = existingCount + 1
+            var candidate = "${type.label} $num"
+            while (candidate.lowercase() in existingNames) {
+                num++
+                candidate = "${type.label} $num"
+            }
+            candidate
+        }
+        val newTrack = Track(
+            id = UUID.randomUUID().toString(),
+            name = trackName,
+            type = type,
+            clips = emptyList()
+        )
+        val updatedTracks = cur.tracks.toMutableList()
+        val insertIdx = if (type == TrackType.AUDIO) {
+            updatedTracks.size
+        } else {
+            val firstAudioIdx = updatedTracks.indexOfFirst { it.type == TrackType.AUDIO }
+            if (firstAudioIdx >= 0) firstAudioIdx else updatedTracks.size
+        }
+        updatedTracks.add(insertIdx, newTrack)
+        updateCurrentProject(cur.copy(tracks = updatedTracks), "Add Layer '$trackName'")
+        return newTrack
     }
 
     fun deleteTrack(trackId: String): Boolean {

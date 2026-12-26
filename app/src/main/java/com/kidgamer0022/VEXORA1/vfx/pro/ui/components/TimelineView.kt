@@ -15,6 +15,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -31,6 +33,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
@@ -164,6 +167,7 @@ fun TimelineView(
     onMoveClipLayerDown: (String) -> Unit = {},
     onRenameTrack: (String, String) -> Unit = { _, _ -> },
     onDeleteTrack: (String) -> Unit = {},
+    onAddTrack: (TrackType, String?) -> Unit = { _, _ -> },
     onMoveClipTiming: (String, Long, Long) -> Unit = { _, _, _ -> },
     onMoveEffectWindow: (String, String, Long, Long?) -> Unit = { _, _, _, _ -> },
     showHeaderPlayButton: Boolean = true,
@@ -485,6 +489,34 @@ fun TimelineView(
                         )
                         Text(
                             text = "Layers",
+                            color = palette.accentPrimary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
+                Surface(
+                    color = palette.accentPrimary.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, palette.accentPrimary.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .clickable { onAddTrack(TrackType.OVERLAY, null) }
+                        .testTag("timeline_add_layer_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Add New Layer",
+                            tint = palette.accentPrimary,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = "Layer",
                             color = palette.accentPrimary,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold
@@ -1260,6 +1292,7 @@ fun TimelineView(
             onMoveTrackDown = onMoveTrackDown,
             onRenameTrack = onRenameTrack,
             onDeleteTrack = onDeleteTrack,
+            onAddTrack = onAddTrack,
             onMoveClipTiming = onMoveClipTiming,
             onDismiss = { showLayersDialog = false }
         )
@@ -2350,6 +2383,7 @@ private fun TrackClipKeyframeOverlay(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LayersOrderDialog(
     project: Project,
@@ -2361,6 +2395,7 @@ private fun LayersOrderDialog(
     onMoveTrackDown: (String) -> Unit,
     onRenameTrack: (String, String) -> Unit,
     onDeleteTrack: (String) -> Unit,
+    onAddTrack: (TrackType, String?) -> Unit,
     onMoveClipTiming: (String, Long, Long) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -2369,6 +2404,7 @@ private fun LayersOrderDialog(
     val visualLayers = remember(project) {
         project.orderedVisualLayers(includeAudioTracks = false).asReversed()
     }
+    var showAddTrackPicker by remember { mutableStateOf(false) }
     var renamingTrack by remember { mutableStateOf<Track?>(null) }
     var renameText by remember { mutableStateOf("") }
     var deletingTrack by remember { mutableStateOf<Track?>(null) }
@@ -2534,12 +2570,114 @@ private fun LayersOrderDialog(
 
                 HorizontalDivider(color = palette.divider)
 
-                Text(
-                    text = "Timeline Tracks (Top to Bottom)",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = palette.accentSecondary,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Timeline Tracks (Top to Bottom)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.accentSecondary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Surface(
+                        color = palette.accentPrimary.copy(alpha = 0.16f),
+                        shape = uiConfig.chipShape,
+                        border = BorderStroke(1.dp, palette.accentPrimary.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(uiConfig.chipShape)
+                            .clickable { showAddTrackPicker = !showAddTrackPicker }
+                            .testTag("layers_dialog_add_track_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = "Add New Layer",
+                                tint = palette.accentPrimary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Add Layer",
+                                color = palette.accentPrimary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                if (showAddTrackPicker) {
+                    Surface(
+                        color = palette.surfaceVariant,
+                        shape = uiConfig.buttonShape,
+                        border = BorderStroke(1.dp, palette.border),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "Choose Layer Type",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.textSecondary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf(
+                                    TrackType.OVERLAY,
+                                    TrackType.ELEMENT,
+                                    TrackType.TEXT_STICKER,
+                                    TrackType.EFFECTS,
+                                    TrackType.AUDIO,
+                                    TrackType.MAIN_VIDEO
+                                ).forEach { trackType ->
+                                    Surface(
+                                        color = themedTrackColor(trackType, palette).copy(alpha = 0.30f),
+                                        shape = uiConfig.chipShape,
+                                        border = BorderStroke(1.dp, palette.border),
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .clip(uiConfig.chipShape)
+                                            .clickable {
+                                                onAddTrack(trackType, null)
+                                                showAddTrackPicker = false
+                                            }
+                                            .testTag("layers_dialog_add_type_${trackType.name.lowercase()}")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Add,
+                                                contentDescription = "Add ${trackType.label} layer",
+                                                tint = palette.textPrimary,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                            Text(
+                                                text = trackType.label,
+                                                color = palette.textPrimary,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
 
                 project.tracks.forEachIndexed { idx, track ->
                     val canMoveUp = idx > 0

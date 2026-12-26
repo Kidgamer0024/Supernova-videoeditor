@@ -2519,6 +2519,22 @@ private fun DrawScope.drawModulatedClipLayerContent(
             drawContext.canvas.restore()
         }
     }
+
+    val outline = clip.outlineConfig
+    if (outline != null && outline.enabled && outline.widthDp > 0f && outline.opacity > 0.005f &&
+        clip.type != ClipType.AUDIO && clip.type != ClipType.CAMERA && clip.type != ClipType.NULL_OBJECT
+    ) {
+        val strokePx = outline.widthDp.dp.toPx().coerceAtLeast(1f)
+        val radiusPx = outline.cornerRadiusDp.dp.toPx().coerceAtLeast(0f)
+        val outlineColor = Color(outline.colorHex).copy(alpha = (outline.opacity * baseOpacity).coerceIn(0f, 1f))
+        drawRoundRect(
+            color = outlineColor,
+            topLeft = Offset(-clipBoundW / 2f, -clipBoundH / 2f),
+            size = Size(clipBoundW, clipBoundH),
+            cornerRadius = CornerRadius(radiusPx, radiusPx),
+            style = Stroke(width = strokePx)
+        )
+    }
 }
 
 private fun DrawScope.drawClipLayerContent(

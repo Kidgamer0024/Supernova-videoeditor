@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -52,6 +53,7 @@ fun SettingsDialog(
     onOpenThemePicker: () -> Unit,
     onOpenVideoLibrary: (() -> Unit)? = null,
     onAddVideoToLibrary: (() -> Unit)? = null,
+    onOpenVideoSettings: (() -> Unit)? = null,
     onOpenAiAssistant: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
@@ -133,6 +135,34 @@ fun SettingsDialog(
                     onOpenVideoLibrary = onOpenVideoLibrary,
                     onAddVideoToLibrary = onAddVideoToLibrary,
                     footerExtra = {
+                        if (onOpenVideoSettings != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    onDismiss()
+                                    onOpenVideoSettings()
+                                },
+                                border = BorderStroke(1.dp, palette.accentPrimary.copy(alpha = 0.6f)),
+                                shape = uiConfig.buttonShape,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(uiConfig.scaledDp(48f))
+                                    .testTag("settings_video_settings_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Tune,
+                                    contentDescription = "Video Settings",
+                                    tint = palette.accentPrimary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Video Settings (Resolution / FPS / Ratio)",
+                                    color = palette.accentPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
                         if (onOpenAiAssistant != null) {
                             OutlinedButton(
                                 onClick = {

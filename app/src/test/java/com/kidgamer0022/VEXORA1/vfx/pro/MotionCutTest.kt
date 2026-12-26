@@ -6534,4 +6534,112 @@ class MotionCutTest {
         assertEquals(com.kidgamer0022.VEXORA1.vfx.pro.model.AspectRatio.LANDSCAPE_16_9, updatedProj.aspectRatio)
         assertEquals(0xFF101820L, updatedProj.previewBgColorHex)
     }
+
+    @Test
+    fun testCrossTrackDragAndNewestFirstMediaAudioSorting() {
+        val repo = ProjectRepository(seedSampleProjects = true)
+        val vm = com.kidgamer0022.VEXORA1.vfx.pro.ui.EditorViewModel(repository = repo)
+
+        // 1. Cross-track drag moves visual clip to another visual track and supports undo/redo
+        val originTrack = vm.currentProject.value.tracks.first {
+            it.type != com.kidgamer0022.VEXORA1.vfx.pro.model.TrackType.AUDIO && it.clips.isNotEmpty()
+        }
+        val visualClip = originTrack.clips.first()
+        val destVisualTrack = vm.addTrack(com.kidgamer0022.VEXORA1.vfx.pro.model.TrackType.OVERLAY, "Drop Target")
+        val destAudioTrack = vm.addTrack(com.kidgamer0022.VEXORA1.vfx.pro.model.TrackType.AUDIO, "Audio Only")
+
+        // Reject incompatible visual -> audio drop
+        assertFalse(repo.moveClipToTrack(visualClip.id, destAudioTrack.id, 1500L))
+        assertEquals(originTrack.id, vm.currentProject.value.findTrackForClip(visualClip.id)?.id)
+
+        // Allow compatible visual -> visual drop
+        vm.moveClipToTrackWithMagneticSnap(visualClip.id, destVisualTrack.id, 2000L)
+        val movedClip = vm.currentProject.value.findClip(visualClip.id)!!
+        assertEquals(destVisualTrack.id, movedClip.trackId)
+        assertEquals(destVisualTrack.id, vm.currentProject.value.findTrackForClip(visualClip.id)?.id)
+        assertEquals(2000L, movedClip.startTimeMs)
+
+        // Undo & redo restore origin and destination tracks cleanly
+        vm.undo()
+        assertEquals(originTrack.id, vm.currentProject.value.findTrackForClip(visualClip.id)?.id)
+        vm.redo()
+        assertEquals(destVisualTrack.id, vm.currentProject.value.findTrackForClip(visualClip.id)?.id)
+
+        // 2. Drop target resolver maps vertical drag offset to the right compatible track
+        val tracks = listOf(originTrack, destVisualTrack, destAudioTrack)
+        val resolvedDown = com.kidgamer0022.VEXORA1.vfx.pro.ui.components.resolveDropTargetTrackId(
+            originTrack = originTrack,
+            clipType = visualClip.type,
+            offsetYPx = 56f,
+            allTracks = tracks,
+            expandedEffectTrackIds = emptySet(),
+            density = 1f
+        )
+        assertEquals(destVisualTrack.id, resolvedDown)
+
+        // Dragging visual clip over audio track falls back to origin track
+        val resolvedIncompatible = com.kidgamer0022.VEXORA1.vfx.pro.ui.components.resolveDropTargetTrackId(
+            originTrack = originTrack,
+            clipType = visualClip.type,
+            offsetYPx = 120f,
+            allTracks = tracks,
+            expandedEffectTrackIds = emptySet(),
+            density = 1f
+        )
+        assertEquals(originTrack.id, resolvedIncompatible)
+
+        // Audio clip can move to another audio track and cannot drop on visual track
+        val audioClip = com.kidgamer0022.VEXORA1.vfx.pro.model.ClipItem(
+            id = "drag_audio_1",
+            trackId = destAudioTrack.id,
+            title = "Beat.mp3",
+            type = com.kidgamer0022.VEXORA1.vfx.pro.model.ClipType.AUDIO,
+            startTimeMs = 0L,
+            durationMs = 3000L
+        )
+        val secondAudioTrack = vm.addTrack(com.kidgamer0022.VEXORA1.vfx.pro.model.TrackType.AUDIO, "SFX Layer")
+        vm.addClip(audioClip)
+        assertFalse(repo.moveClipToTrack(audioClip.id, destVisualTrack.id, 500L))
+        assertTrue(repo.moveClipToTrack(audioClip.id, secondAudioTrack.id, 1200L))
+        assertEquals(secondAudioTrack.id, vm.currentProject.value.findTrackForClip(audioClip.id)?.id)
+        assertEquals(1200L, vm.currentProject.value.findClip(audioClip.id)?.startTimeMs)
+
+        // 3. Media and audio lists sort newest-first (top = latest, bottom = oldest)
+        val mediaItems = listOf(
+            com.kidgamer0022.VEXORA1.vfx.pro.data.DeviceMediaItem(
+                id = "m_old", title = "Old.mp4", uriString = "content://media/1",
+                isVideo = true, durationMs = 1000L, mimeType = "video/mp4",
+                lastModifiedMs = 1_000L
+            ),
+            com.kidgamer0022.VEXORA1.vfx.pro.data.DeviceMediaItem(
+                id = "m_new", title = "New.mp4", uriString = "content://media/2",
+                isVideo = true, durationMs = 1000L, mimeType = "video/mp4",
+                lastModifiedMs = 9_000L
+            ),
+            com.kidgamer0022.VEXORA1.vfx.pro.data.DeviceMediaItem(
+                id = "m_mid", title = "Mid.mp4", uriString = "content://media/3",
+                isVideo = true, durationMs = 1000L, mimeType = "video/mp4",
+                lastModifiedMs = 5_000L
+            )
+        )
+        val sortedMedia = com.kidgamer0022.VEXORA1.vfx.pro.data.DeviceMediaScanner.sortMediaNewestFirst(mediaItems)
+        assertEquals(listOf("m_new", "m_mid", "m_old"), sortedMedia.map { it.id })
+
+        val audioItems = listOf(
+            com.kidgamer0022.VEXORA1.vfx.pro.data.DeviceAudioItem(
+                id = "a_old", title = "Old.mp3", artist = "A", uriString = "content://audio/1",
+                durationMs = 1000L, accentColorHex = 0xFFFFFFFFL, bpm = 120, lastModifiedMs = 100L
+            ),
+            com.kidgamer0022.VEXORA1.vfx.pro.data.DeviceAudioItem(
+                id = "a_new", title = "New.mp3", artist = "A", uriString = "content://audio/2",
+                durationMs = 1000L, accentColorHex = 0xFFFFFFFFL, bpm = 120, lastModifiedMs = 900L
+            ),
+            com.kidgamer0022.VEXORA1.vfx.pro.data.DeviceAudioItem(
+                id = "a_mid", title = "Mid.mp3", artist = "A", uriString = "content://audio/3",
+                durationMs = 1000L, accentColorHex = 0xFFFFFFFFL, bpm = 120, lastModifiedMs = 500L
+            )
+        )
+        val sortedAudio = com.kidgamer0022.VEXORA1.vfx.pro.data.DeviceMediaScanner.sortAudioNewestFirst(audioItems)
+        assertEquals(listOf("a_new", "a_mid", "a_old"), sortedAudio.map { it.id })
+    }
 }

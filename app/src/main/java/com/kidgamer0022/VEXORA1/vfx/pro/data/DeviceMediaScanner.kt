@@ -41,7 +41,8 @@ data class DeviceMediaItem(
     val sampleResId: Int? = null,
     val colorHex: Long = 0xFF14242A,
     val isDeviceFile: Boolean = true,
-    val folderName: String = "Device"
+    val folderName: String = "Device",
+    val lastModifiedMs: Long = 0L
 )
 
 data class DeviceAudioItem(
@@ -54,14 +55,29 @@ data class DeviceAudioItem(
     val bpm: Int = 110,
     val isDeviceFile: Boolean = true,
     val waveformSamples: List<Float> = emptyList(),
-    val folderName: String = "Audios"
+    val folderName: String = "Audios",
+    val lastModifiedMs: Long = 0L
 )
 
 object DeviceMediaScanner {
     private const val PREFS_NAME = "motioncut_device_library"
     private const val KEY_MEDIA_URIS = "persisted_media_uris"
     private const val KEY_AUDIO_URIS = "persisted_audio_uris"
+    private const val KEY_MEDIA_URI_TIMESTAMPS = "persisted_media_uri_timestamps"
+    private const val KEY_AUDIO_URI_TIMESTAMPS = "persisted_audio_uri_timestamps"
     private const val KEY_TREE_URIS = "persisted_tree_uris"
+
+    fun sortMediaNewestFirst(items: List<DeviceMediaItem>): List<DeviceMediaItem> =
+        items.sortedWith(
+            compareByDescending<DeviceMediaItem> { it.lastModifiedMs }
+                .thenBy { it.title.lowercase(Locale.US) }
+        )
+
+    fun sortAudioNewestFirst(items: List<DeviceAudioItem>): List<DeviceAudioItem> =
+        items.sortedWith(
+            compareByDescending<DeviceAudioItem> { it.lastModifiedMs }
+                .thenBy { it.title.lowercase(Locale.US) }
+        )
 
     private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "heic", "heif", "gif", "bmp")
     private val VIDEO_EXTENSIONS = setOf("mp4", "mov", "webm", "mkv", "m4v", "3gp", "avi")
@@ -185,11 +201,15 @@ object DeviceMediaScanner {
             onProgress?.invoke(0.10f, "Loading imported media...")
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val savedUris = prefs.getStringSet(KEY_MEDIA_URIS, emptySet()).orEmpty()
+            val savedMediaTs = readUriTimestamps(prefs, KEY_MEDIA_URI_TIMESTAMPS)
             for (uriStr in savedUris) {
                 runCatching {
                     val uri = Uri.parse(uriStr)
-                    val item = buildMediaItemFromUri(context, uri)
-                    if (item != null) {
+                    val built = buildMediaItemFromUri(context, uri)
+                    if (built != null) {
+                        val item = built.copy(
+                            lastModifiedMs = maxOf(built.lastModifiedMs, savedMediaTs[uriStr] ?: 0L)
+                        )
                         val sizeBytes = queryFileSizeBytes(context, uri)
                         val rawName = queryDisplayName(context, uri).orEmpty().ifBlank { item.title }
                         val isImported = uriStr.contains("/imported_media/")
@@ -250,7 +270,9 @@ object DeviceMediaScanner {
                     MediaStore.Video.Media.DURATION,
                     MediaStore.Video.Media.MIME_TYPE,
                     MediaStore.Video.Media.BUCKET_DISPLAY_NAME,
-                    MediaStore.Video.Media.SIZE
+                    MediaStore.Video.Media.SIZE,
+                    MediaStore.Video.Media.DATE_MODIFIED,
+                    MediaStore.Video.Media.DATE_ADDED
                 )
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     projectionList.add(MediaStore.Video.Media.RELATIVE_PATH)
@@ -260,7 +282,7 @@ object DeviceMediaScanner {
                     projectionList.toTypedArray(),
                     null,
                     null,
-                    "${MediaStore.Video.Media.DATE_MODIFIED} DESC"
+                    "${MediaStore.Video.Media.DATE_MODIFIED} DESC, ${MediaStore.Video.Media.DATE_ADDED} DESC"
                 )?.use { cursor ->
                     val idCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
                     val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
@@ -268,6 +290,8 @@ object DeviceMediaScanner {
                     val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.MIME_TYPE)
                     val bucketCol = cursor.getColumnIndex(MediaStore.Video.Media.BUCKET_DISPLAY_NAME)
                     val sizeCol = cursor.getColumnIndex(MediaStore.Video.Media.SIZE)
+                    val dateModCol = cursor.getColumnIndex(MediaStore.Video.Media.DATE_MODIFIED)
+                    val dateAddCol = cursor.getColumnIndex(MediaStore.Video.Media.DATE_ADDED)
                     val relCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         cursor.getColumnIndex(MediaStore.Video.Media.RELATIVE_PATH)
                     } else -1
@@ -278,6 +302,9 @@ object DeviceMediaScanner {
                         val duration = cursor.getLong(durCol).coerceAtLeast(3000L)
                         val mime = cursor.getString(mimeCol) ?: "video/mp4"
                         val sizeBytes = if (sizeCol >= 0) cursor.getLong(sizeCol) else 0L
+                        val dateModSec = if (dateModCol >= 0) cursor.getLong(dateModCol) else 0L
+                        val dateAddSec = if (dateAddCol >= 0) cursor.getLong(dateAddCol) else 0L
+                        val lastModMs = (if (dateModSec > 0L) dateModSec else dateAddSec) * 1000L
                         val relPath = if (relCol >= 0) cursor.getString(relCol).orEmpty() else ""
                         val folder = if (bucketCol >= 0) {
                             cursor.getString(bucketCol)?.takeIf { it.isNotBlank() } ?: "Videos"
@@ -299,7 +326,8 @@ object DeviceMediaScanner {
                                 durationMs = duration,
                                 mimeType = mime,
                                 isDeviceFile = true,
-                                folderName = folder
+                                folderName = folder,
+                                lastModifiedMs = lastModMs
                             ),
                             rawNameForSig = title,
                             sizeBytes = sizeBytes,
@@ -319,7 +347,9 @@ object DeviceMediaScanner {
                     MediaStore.Images.Media.DISPLAY_NAME,
                     MediaStore.Images.Media.MIME_TYPE,
                     MediaStore.Images.Media.BUCKET_DISPLAY_NAME,
-                    MediaStore.Images.Media.SIZE
+                    MediaStore.Images.Media.SIZE,
+                    MediaStore.Images.Media.DATE_MODIFIED,
+                    MediaStore.Images.Media.DATE_ADDED
                 )
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     projectionList.add(MediaStore.Images.Media.RELATIVE_PATH)
@@ -329,13 +359,15 @@ object DeviceMediaScanner {
                     projectionList.toTypedArray(),
                     null,
                     null,
-                    "${MediaStore.Images.Media.DATE_MODIFIED} DESC"
+                    "${MediaStore.Images.Media.DATE_MODIFIED} DESC, ${MediaStore.Images.Media.DATE_ADDED} DESC"
                 )?.use { cursor ->
                     val idCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
                     val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
                     val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.MIME_TYPE)
                     val bucketCol = cursor.getColumnIndex(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
                     val sizeCol = cursor.getColumnIndex(MediaStore.Images.Media.SIZE)
+                    val dateModCol = cursor.getColumnIndex(MediaStore.Images.Media.DATE_MODIFIED)
+                    val dateAddCol = cursor.getColumnIndex(MediaStore.Images.Media.DATE_ADDED)
                     val relCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         cursor.getColumnIndex(MediaStore.Images.Media.RELATIVE_PATH)
                     } else -1
@@ -345,6 +377,9 @@ object DeviceMediaScanner {
                         val title = cursor.getString(nameCol) ?: "Device Photo"
                         val mime = cursor.getString(mimeCol) ?: "image/jpeg"
                         val sizeBytes = if (sizeCol >= 0) cursor.getLong(sizeCol) else 0L
+                        val dateModSec = if (dateModCol >= 0) cursor.getLong(dateModCol) else 0L
+                        val dateAddSec = if (dateAddCol >= 0) cursor.getLong(dateAddCol) else 0L
+                        val lastModMs = (if (dateModSec > 0L) dateModSec else dateAddSec) * 1000L
                         val relPath = if (relCol >= 0) cursor.getString(relCol).orEmpty() else ""
                         val folder = if (bucketCol >= 0) {
                             cursor.getString(bucketCol)?.takeIf { it.isNotBlank() } ?: "Photos"
@@ -371,7 +406,8 @@ object DeviceMediaScanner {
                                 durationMs = imgDurationMs,
                                 mimeType = if (isGifItem) "image/gif" else mime,
                                 isDeviceFile = true,
-                                folderName = if (isGifItem && folder == "Photos") "GIFs" else folder
+                                folderName = if (isGifItem && folder == "Photos") "GIFs" else folder,
+                                lastModifiedMs = lastModMs
                             ),
                             rawNameForSig = title,
                             sizeBytes = sizeBytes,
@@ -383,9 +419,10 @@ object DeviceMediaScanner {
                 }
             }
 
-            onProgress?.invoke(1f, "Loaded ${items.size} media items")
-            _cachedMedia.value = items
-            items
+            val sortedItems = sortMediaNewestFirst(items)
+            onProgress?.invoke(1f, "Loaded ${sortedItems.size} media items")
+            _cachedMedia.value = sortedItems
+            sortedItems
         }
 
     suspend fun loadDeviceAndStudioAudio(
@@ -434,11 +471,15 @@ object DeviceMediaScanner {
             onProgress?.invoke(0.15f, "Loading imported audio...")
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val savedAudio = prefs.getStringSet(KEY_AUDIO_URIS, emptySet()).orEmpty()
+            val savedAudioTs = readUriTimestamps(prefs, KEY_AUDIO_URI_TIMESTAMPS)
             for (uriStr in savedAudio) {
                 runCatching {
                     val uri = Uri.parse(uriStr)
-                    val built = buildAudioItemFromUri(context, uri)
-                    if (built != null) {
+                    val builtRaw = buildAudioItemFromUri(context, uri)
+                    if (builtRaw != null) {
+                        val built = builtRaw.copy(
+                            lastModifiedMs = maxOf(builtRaw.lastModifiedMs, savedAudioTs[uriStr] ?: 0L)
+                        )
                         val sizeBytes = queryFileSizeBytes(context, uri)
                         val rawName = queryDisplayName(context, uri).orEmpty().ifBlank { built.title }
                         val isImported = uriStr.contains("/imported_media/")
@@ -498,7 +539,9 @@ object DeviceMediaScanner {
                     MediaStore.Audio.Media.DISPLAY_NAME,
                     MediaStore.Audio.Media.ARTIST,
                     MediaStore.Audio.Media.DURATION,
-                    MediaStore.Audio.Media.SIZE
+                    MediaStore.Audio.Media.SIZE,
+                    MediaStore.Audio.Media.DATE_MODIFIED,
+                    MediaStore.Audio.Media.DATE_ADDED
                 )
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     projectionList.add(MediaStore.Audio.Media.RELATIVE_PATH)
@@ -508,7 +551,7 @@ object DeviceMediaScanner {
                     projectionList.toTypedArray(),
                     null,
                     null,
-                    "${MediaStore.Audio.Media.DATE_MODIFIED} DESC"
+                    "${MediaStore.Audio.Media.DATE_MODIFIED} DESC, ${MediaStore.Audio.Media.DATE_ADDED} DESC"
                 )?.use { cursor ->
                     val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
                     val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
@@ -516,6 +559,8 @@ object DeviceMediaScanner {
                     val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
                     val durCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
                     val sizeCol = cursor.getColumnIndex(MediaStore.Audio.Media.SIZE)
+                    val dateModCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATE_MODIFIED)
+                    val dateAddCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATE_ADDED)
                     val relCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         cursor.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
                     } else -1
@@ -531,6 +576,9 @@ object DeviceMediaScanner {
                             ?: "Device Audio"
                         val duration = cursor.getLong(durCol).coerceAtLeast(3000L)
                         val sizeBytes = if (sizeCol >= 0) cursor.getLong(sizeCol) else 0L
+                        val dateModSec = if (dateModCol >= 0) cursor.getLong(dateModCol) else 0L
+                        val dateAddSec = if (dateAddCol >= 0) cursor.getLong(dateAddCol) else 0L
+                        val lastModMs = (if (dateModSec > 0L) dateModSec else dateAddSec) * 1000L
                         val relPath = if (relCol >= 0) cursor.getString(relCol).orEmpty() else ""
                         val uriStr = ContentUris.withAppendedId(
                             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
@@ -548,7 +596,8 @@ object DeviceMediaScanner {
                                 accentColorHex = AUDIO_CARD_COLORS[abs(title.hashCode()) % AUDIO_CARD_COLORS.size],
                                 isDeviceFile = true,
                                 waveformSamples = defaultWaveForTitle(title),
-                                folderName = "Device Audio"
+                                folderName = "Device Audio",
+                                lastModifiedMs = lastModMs
                             ),
                             rawNameForSig = displayName.ifBlank { title },
                             sizeBytes = sizeBytes,
@@ -560,16 +609,39 @@ object DeviceMediaScanner {
                 }
             }
 
-            onProgress?.invoke(1f, "Loaded ${items.size} audio tracks")
-            _cachedAudio.value = items
-            items
+            val sortedAudio = sortAudioNewestFirst(items)
+            onProgress?.invoke(1f, "Loaded ${sortedAudio.size} audio tracks")
+            _cachedAudio.value = sortedAudio
+            sortedAudio
         }
+
+    private fun readUriTimestamps(prefs: android.content.SharedPreferences, key: String): Map<String, Long> {
+        val raw = prefs.getString(key, null) ?: return emptyMap()
+        return runCatching {
+            val obj = org.json.JSONObject(raw)
+            val map = mutableMapOf<String, Long>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                map[k] = obj.optLong(k, 0L)
+            }
+            map
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun writeUriTimestamps(prefs: android.content.SharedPreferences, key: String, map: Map<String, Long>): String {
+        val obj = org.json.JSONObject()
+        map.forEach { (k, v) -> obj.put(k, v) }
+        return obj.toString()
+    }
 
     fun persistPickedMediaUris(context: Context, uris: List<Uri>, commitSync: Boolean = false) {
         if (uris.isEmpty()) return
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val existing = HashSet(prefs.getStringSet(KEY_MEDIA_URIS, emptySet()).orEmpty())
-        for (uri in uris) {
+        val timestamps = readUriTimestamps(prefs, KEY_MEDIA_URI_TIMESTAMPS).toMutableMap()
+        val now = System.currentTimeMillis()
+        for ((idx, uri) in uris.withIndex()) {
             if (uri.scheme == "content") {
                 runCatching {
                     context.contentResolver.takePersistableUriPermission(
@@ -578,9 +650,13 @@ object DeviceMediaScanner {
                     )
                 }
             }
-            existing.add(uri.toString())
+            val uriStr = uri.toString()
+            existing.add(uriStr)
+            timestamps[uriStr] = now + idx
         }
-        val editor = prefs.edit().putStringSet(KEY_MEDIA_URIS, existing)
+        val editor = prefs.edit()
+            .putStringSet(KEY_MEDIA_URIS, existing)
+            .putString(KEY_MEDIA_URI_TIMESTAMPS, writeUriTimestamps(prefs, KEY_MEDIA_URI_TIMESTAMPS, timestamps))
         if (commitSync) editor.commit() else editor.apply()
     }
 
@@ -588,7 +664,9 @@ object DeviceMediaScanner {
         if (uris.isEmpty()) return
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val existing = HashSet(prefs.getStringSet(KEY_AUDIO_URIS, emptySet()).orEmpty())
-        for (uri in uris) {
+        val timestamps = readUriTimestamps(prefs, KEY_AUDIO_URI_TIMESTAMPS).toMutableMap()
+        val now = System.currentTimeMillis()
+        for ((idx, uri) in uris.withIndex()) {
             if (uri.scheme == "content") {
                 runCatching {
                     context.contentResolver.takePersistableUriPermission(
@@ -597,9 +675,13 @@ object DeviceMediaScanner {
                     )
                 }
             }
-            existing.add(uri.toString())
+            val uriStr = uri.toString()
+            existing.add(uriStr)
+            timestamps[uriStr] = now + idx
         }
-        val editor = prefs.edit().putStringSet(KEY_AUDIO_URIS, existing)
+        val editor = prefs.edit()
+            .putStringSet(KEY_AUDIO_URIS, existing)
+            .putString(KEY_AUDIO_URI_TIMESTAMPS, writeUriTimestamps(prefs, KEY_AUDIO_URI_TIMESTAMPS, timestamps))
         if (commitSync) editor.commit() else editor.apply()
     }
 
@@ -1300,7 +1382,8 @@ object DeviceMediaScanner {
                         durationMs = dur,
                         mimeType = if (isVid) "video/$ext" else "image/$ext",
                         isDeviceFile = true,
-                        folderName = folderLabel
+                        folderName = folderLabel,
+                        lastModifiedMs = file.lastModified()
                     )
                 )
             }
@@ -1353,7 +1436,8 @@ object DeviceMediaScanner {
                         accentColorHex = AUDIO_CARD_COLORS[abs(displayTitle.hashCode()) % AUDIO_CARD_COLORS.size],
                         isDeviceFile = true,
                         waveformSamples = defaultWaveForTitle(displayTitle),
-                        folderName = folderLabel
+                        folderName = folderLabel,
+                        lastModifiedMs = file.lastModified()
                     )
                 )
             }
@@ -1399,17 +1483,20 @@ object DeviceMediaScanner {
             val projection = arrayOf(
                 DocumentsContract.Document.COLUMN_DOCUMENT_ID,
                 DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-                DocumentsContract.Document.COLUMN_MIME_TYPE
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+                DocumentsContract.Document.COLUMN_LAST_MODIFIED
             )
             runCatching {
                 context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
                     val idCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
                     val nameCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
                     val mimeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                    val modCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
                     while (cursor.moveToNext() && results.size < 80) {
                         val docId = if (idCol >= 0) cursor.getString(idCol) else continue
                         val name = (if (nameCol >= 0) cursor.getString(nameCol) else null) ?: "Media"
                         val mime = (if (mimeCol >= 0) cursor.getString(mimeCol) else null).orEmpty()
+                        val lastModMs = if (modCol >= 0) cursor.getLong(modCol) else 0L
                         if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
                             walkDoc(docId, name, depth + 1)
                         } else {
@@ -1428,7 +1515,8 @@ object DeviceMediaScanner {
                                         durationMs = dur,
                                         mimeType = mime.ifBlank { if (isVideo) "video/mp4" else "image/jpeg" },
                                         isDeviceFile = true,
-                                        folderName = folderName
+                                        folderName = folderName,
+                                        lastModifiedMs = lastModMs
                                     )
                                 )
                             }
@@ -1453,17 +1541,20 @@ object DeviceMediaScanner {
             val projection = arrayOf(
                 DocumentsContract.Document.COLUMN_DOCUMENT_ID,
                 DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-                DocumentsContract.Document.COLUMN_MIME_TYPE
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+                DocumentsContract.Document.COLUMN_LAST_MODIFIED
             )
             runCatching {
                 context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
                     val idCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
                     val nameCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
                     val mimeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                    val modCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
                     while (cursor.moveToNext() && results.size < 80) {
                         val docId = if (idCol >= 0) cursor.getString(idCol) else continue
                         val name = (if (nameCol >= 0) cursor.getString(nameCol) else null) ?: "Audio"
                         val mime = (if (mimeCol >= 0) cursor.getString(mimeCol) else null).orEmpty()
+                        val lastModMs = if (modCol >= 0) cursor.getLong(modCol) else 0L
                         if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
                             walkDoc(docId, name, depth + 1)
                         } else {
@@ -1481,7 +1572,8 @@ object DeviceMediaScanner {
                                         accentColorHex = AUDIO_CARD_COLORS[abs(name.hashCode()) % AUDIO_CARD_COLORS.size],
                                         isDeviceFile = true,
                                         waveformSamples = defaultWaveForTitle(name),
-                                        folderName = folderName
+                                        folderName = folderName,
+                                        lastModifiedMs = lastModMs
                                     )
                                 )
                             }
@@ -1561,7 +1653,8 @@ object DeviceMediaScanner {
             mimeType = if (isGif) "image/gif" else mime,
             colorHex = if (isVideo) 0xFF14242A else 0x00000000L,
             isDeviceFile = true,
-            folderName = if (isVideo) "Videos" else if (isGif) "GIFs" else "Photos"
+            folderName = if (isVideo) "Videos" else if (isGif) "GIFs" else "Photos",
+            lastModifiedMs = queryUriLastModifiedMs(context, uri)
         )
     }
 
@@ -1580,8 +1673,42 @@ object DeviceMediaScanner {
             accentColorHex = AUDIO_CARD_COLORS[abs(title.hashCode()) % AUDIO_CARD_COLORS.size],
             isDeviceFile = true,
             waveformSamples = defaultWaveForTitle(title),
-            folderName = "Audios"
+            folderName = "Audios",
+            lastModifiedMs = queryUriLastModifiedMs(context, uri)
         )
+    }
+
+    private fun queryUriLastModifiedMs(context: Context, uri: Uri): Long {
+        if (uri.scheme == "file" && !uri.path.isNullOrBlank()) {
+            val file = File(uri.path!!)
+            if (file.exists()) return file.lastModified()
+        }
+        runCatching {
+            context.contentResolver.query(
+                uri,
+                arrayOf(
+                    DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+                    MediaStore.MediaColumns.DATE_MODIFIED
+                ),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val docCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+                    if (docCol >= 0 && !cursor.isNull(docCol)) {
+                        val v = cursor.getLong(docCol)
+                        if (v > 0L) return v
+                    }
+                    val modCol = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED)
+                    if (modCol >= 0 && !cursor.isNull(modCol)) {
+                        val v = cursor.getLong(modCol)
+                        if (v > 0L) return if (v < 100_000_000_000L) v * 1000L else v
+                    }
+                }
+            }
+        }
+        return 0L
     }
 
     private val IMPORTED_HASH_PREFIX_REGEX = Regex("^\\d{4,}_(.+)$")

@@ -1641,6 +1641,44 @@ class ProjectRepository(
         )
     }
 
+    fun moveClipToTrack(clipId: String, targetTrackId: String, newStartTimeMs: Long): Boolean {
+        val cur = _currentProject.value
+        val sourceTrack = cur.tracks.find { track -> track.clips.any { it.id == clipId } } ?: return false
+        val targetTrack = cur.tracks.find { it.id == targetTrackId } ?: return false
+        val clip = sourceTrack.clips.find { it.id == clipId } ?: return false
+
+        val clampedStart = newStartTimeMs.coerceAtLeast(0L)
+        if (sourceTrack.id == targetTrack.id) {
+            if (clip.startTimeMs != clampedStart) {
+                moveClipTime(clipId, clampedStart)
+                return true
+            }
+            return false
+        }
+
+        val isAudioClip = clip.type == com.kidgamer0022.VEXORA1.vfx.pro.model.ClipType.AUDIO
+        val isAudioTarget = targetTrack.type == TrackType.AUDIO
+        if (isAudioClip != isAudioTarget) return false
+
+        val movedClip = clip.copy(
+            trackId = targetTrack.id,
+            startTimeMs = clampedStart
+        )
+        val updatedTracks = cur.tracks.map { track ->
+            when (track.id) {
+                sourceTrack.id -> track.copy(clips = track.clips.filterNot { it.id == clipId })
+                targetTrack.id -> track.copy(clips = (track.clips + movedClip).sortedBy { it.startTimeMs })
+                else -> track
+            }
+        }
+        val maxEnd = updatedTracks.flatMap { it.clips }.maxOfOrNull { it.endTimeMs } ?: cur.durationMs
+        updateCurrentProject(
+            cur.copy(tracks = updatedTracks, durationMs = maxOf(cur.durationMs, maxEnd)),
+            "Move '${clip.title}' to '${targetTrack.name}'"
+        )
+        return true
+    }
+
     fun updateClipSpeed(
         clipId: String,
         speed: Float,

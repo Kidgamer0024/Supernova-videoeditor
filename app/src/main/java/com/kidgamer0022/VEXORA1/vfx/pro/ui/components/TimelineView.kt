@@ -110,6 +110,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.kidgamer0022.VEXORA1.vfx.pro.R
 import com.kidgamer0022.VEXORA1.vfx.pro.engine.gpu.GpuTexturePool
 import kotlinx.coroutines.Dispatchers
@@ -159,6 +160,7 @@ fun TimelineView(
     ramCacheProgress: Float = 0f,
     onToggleRamPreview: () -> Unit = {},
     onMoveClip: (String, Long) -> Unit = { _, _ -> },
+    onMoveClipToTrack: (String, String, Long) -> Unit = { _, _, _ -> },
     onOpenTransitionEditor: (String) -> Unit = {},
     onEditLayerClip: (String) -> Unit = {},
     onMoveTrackUp: (String) -> Unit = {},
@@ -192,6 +194,21 @@ fun TimelineView(
     var expandedEffectTrackIds by remember { mutableStateOf(setOf<String>()) }
     var quickRenamingTrack by remember { mutableStateOf<Track?>(null) }
     var quickRenameText by remember { mutableStateOf("") }
+    var selectedTrackId by remember { mutableStateOf<String?>(null) }
+    var deletingTrackConfirm by remember { mutableStateOf<Track?>(null) }
+    var draggingTargetTrackId by remember { mutableStateOf<String?>(null) }
+    var draggingSourceTrackId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(selectedClipId) {
+        if (selectedClipId != null) {
+            selectedTrackId = null
+        }
+    }
+    LaunchedEffect(project.tracks) {
+        val selId = selectedTrackId
+        if (selId != null && project.tracks.none { it.id == selId }) {
+            selectedTrackId = null
+        }
+    }
     LaunchedEffect(openLayersTrigger) {
         if (openLayersTrigger > 0) {
             showLayersDialog = true
@@ -466,37 +483,6 @@ fun TimelineView(
                 }
 
                 Surface(
-                    color = if (showLayersDialog) palette.accentPrimary.copy(alpha = 0.16f) else palette.surfaceVariant,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(
-                        1.dp,
-                        if (showLayersDialog) palette.accentPrimary.copy(alpha = 0.55f) else palette.border
-                    ),
-                    modifier = Modifier
-                        .clickable { showLayersDialog = true }
-                        .testTag("timeline_layers_button")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Layers,
-                            contentDescription = "Manage Layer Order",
-                            tint = palette.accentPrimary,
-                            modifier = Modifier.size(12.dp)
-                        )
-                        Text(
-                            text = "Layers",
-                            color = palette.accentPrimary,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-
-                Surface(
                     color = palette.accentPrimary.copy(alpha = 0.14f),
                     shape = RoundedCornerShape(10.dp),
                     border = BorderStroke(1.dp, palette.accentPrimary.copy(alpha = 0.55f)),
@@ -538,12 +524,134 @@ fun TimelineView(
                 )
             } else {
                 Text(
-                    text = "Drag clip to move • Tap Tr for transition",
+                    text = "Drag clip across time or layers • Tap layer to rename/delete",
                     color = palette.textMuted.copy(alpha = 0.65f),
                     fontSize = 9.sp
                 )
             }
         }
+        }
+
+        // Contextual Selected Layer Bar (rename / delete layer without selecting a clip)
+        val selectedTrack = selectedTrackId?.let { id -> project.tracks.find { it.id == id } }
+        if (selectedTrack != null && selectedClipId == null) {
+            val selectedTrackLabel = selectedTrack.name.ifBlank { selectedTrack.type.label }
+            val canDeleteTrack = project.tracks.size > 1
+            Surface(
+                color = palette.surfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, palette.accentPrimary.copy(alpha = 0.55f))
+                    .testTag("selected_layer_action_bar")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(themedTrackColor(selectedTrack.type, palette))
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = selectedTrackLabel,
+                            color = palette.textPrimary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${selectedTrack.clips.size} clip${if (selectedTrack.clips.size == 1) "" else "s"}",
+                            color = palette.textMuted,
+                            fontSize = 9.sp,
+                            maxLines = 1
+                        )
+                    }
+                    Surface(
+                        color = palette.accentPrimary.copy(alpha = 0.16f),
+                        shape = uiConfig.chipShape,
+                        border = BorderStroke(1.dp, palette.accentPrimary.copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(uiConfig.chipShape)
+                            .clickable {
+                                quickRenamingTrack = selectedTrack
+                                quickRenameText = selectedTrackLabel
+                            }
+                            .testTag("selected_layer_rename_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = "Rename layer $selectedTrackLabel",
+                                tint = palette.accentPrimary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "Rename",
+                                color = palette.accentPrimary,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                    Surface(
+                        color = if (canDeleteTrack) palette.danger.copy(alpha = 0.14f) else palette.surfaceVariant,
+                        shape = uiConfig.chipShape,
+                        border = BorderStroke(
+                            1.dp,
+                            if (canDeleteTrack) palette.danger.copy(alpha = 0.55f) else palette.border
+                        ),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(uiConfig.chipShape)
+                            .clickable(enabled = canDeleteTrack) {
+                                deletingTrackConfirm = selectedTrack
+                            }
+                            .testTag("selected_layer_delete_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = "Delete layer $selectedTrackLabel",
+                                tint = if (canDeleteTrack) palette.danger else palette.textMuted.copy(alpha = 0.45f),
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "Delete",
+                                color = if (canDeleteTrack) palette.danger else palette.textMuted.copy(alpha = 0.45f),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = { selectedTrackId = null },
+                        modifier = Modifier.testTag("selected_layer_close_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Deselect layer",
+                            tint = palette.textSecondary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
         }
 
         // Timeline Body: Left Pinned Track Header Rail + Right Scrollable Tracks
@@ -595,6 +703,8 @@ fun TimelineView(
                                 expandedEffectTrackIds + track.id
                             }
                         }
+                        val isTrackSelected = selectedTrackId == track.id && selectedClipId == null
+                        val isTrackDropTarget = draggingTargetTrackId == track.id
                         if (onToggleTrackVisibility != null) {
                             val trackIcon = when (track.type) {
                                 TrackType.MAIN_VIDEO -> Icons.Default.Videocam
@@ -606,11 +716,23 @@ fun TimelineView(
                             }
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 Surface(
-                                    color = palette.surfaceVariant.copy(alpha = if (track.isVisible) 0.72f else 0.35f),
+                                    color = when {
+                                        isTrackDropTarget -> palette.accentPrimary.copy(alpha = 0.28f)
+                                        isTrackSelected -> palette.accentPrimary.copy(alpha = 0.2f)
+                                        else -> palette.surfaceVariant.copy(alpha = if (track.isVisible) 0.72f else 0.35f)
+                                    },
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(52.dp)
-                                        .border(0.5.dp, palette.divider)
+                                        .border(
+                                            width = if (isTrackSelected || isTrackDropTarget) 1.5.dp else 0.5.dp,
+                                            color = if (isTrackSelected || isTrackDropTarget) palette.accentPrimary else palette.divider
+                                        )
+                                        .clickable {
+                                            onSelectClip(null)
+                                            selectedTrackId = if (isTrackSelected) null else track.id
+                                        }
+                                        .testTag("timeline_track_header_${track.id}")
                                 ) {
                                     Row(
                                         modifier = Modifier
@@ -626,8 +748,8 @@ fun TimelineView(
                                                 .weight(1f)
                                                 .clip(RoundedCornerShape(4.dp))
                                                 .clickable {
-                                                    quickRenamingTrack = track
-                                                    quickRenameText = trackDisplayName
+                                                    onSelectClip(null)
+                                                    selectedTrackId = if (isTrackSelected) null else track.id
                                                 }
                                                 .padding(horizontal = 2.dp)
                                                 .testTag("timeline_track_name_${track.id}"),
@@ -720,11 +842,23 @@ fun TimelineView(
                         } else {
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 Surface(
-                                    color = themedTrackColor(track.type, palette).copy(alpha = 0.34f),
+                                    color = when {
+                                        isTrackDropTarget -> palette.accentPrimary.copy(alpha = 0.28f)
+                                        isTrackSelected -> palette.accentPrimary.copy(alpha = 0.24f)
+                                        else -> themedTrackColor(track.type, palette).copy(alpha = 0.34f)
+                                    },
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(52.dp)
-                                        .border(0.5.dp, palette.divider)
+                                        .border(
+                                            width = if (isTrackSelected || isTrackDropTarget) 1.5.dp else 0.5.dp,
+                                            color = if (isTrackSelected || isTrackDropTarget) palette.accentPrimary else palette.divider
+                                        )
+                                        .clickable {
+                                            onSelectClip(null)
+                                            selectedTrackId = if (isTrackSelected) null else track.id
+                                        }
+                                        .testTag("timeline_track_header_${track.id}")
                                 ) {
                                     Column(
                                         modifier = Modifier
@@ -743,8 +877,8 @@ fun TimelineView(
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(4.dp))
                                                 .clickable {
-                                                    quickRenamingTrack = track
-                                                    quickRenameText = trackDisplayName
+                                                    onSelectClip(null)
+                                                    selectedTrackId = if (isTrackSelected) null else track.id
                                                 }
                                                 .padding(horizontal = 2.dp, vertical = 1.dp)
                                                 .testTag("timeline_track_name_${track.id}")
@@ -891,6 +1025,11 @@ fun TimelineView(
                         project.tracks.forEach { track ->
                             TrackRow(
                                 track = track,
+                                allTracks = project.tracks,
+                                expandedEffectTrackIds = expandedEffectTrackIds,
+                                isSelectedTrack = selectedTrackId == track.id && selectedClipId == null,
+                                isDropTarget = draggingTargetTrackId == track.id,
+                                isDraggingSourceTrack = draggingSourceTrackId == track.id,
                                 projectDurationMs = project.durationMs,
                                 currentTimeMsFlow = currentTimeMsFlow,
                                 fallbackTimeMs = currentTimeMs,
@@ -901,10 +1040,22 @@ fun TimelineView(
                                 isMagneticSnapEnabled = isMagneticSnapEnabled,
                                 allClipEdges = allClipEdges,
                                 onSnapGuideChange = { snapGuideTimeMs = it },
+                                onDraggingTrackStateChange = { sourceId, targetId ->
+                                    draggingSourceTrackId = sourceId
+                                    draggingTargetTrackId = targetId
+                                },
                                 onMoveClip = onMoveClip,
+                                onMoveClipToTrack = onMoveClipToTrack,
                                 onOpenTransitionEditor = onOpenTransitionEditor,
                                 onEditLayerClip = onEditLayerClip,
-                                onSelectClip = onSelectClip,
+                                onSelectClip = { clipId ->
+                                    if (clipId != null) selectedTrackId = null
+                                    onSelectClip(clipId)
+                                },
+                                onClearSelection = {
+                                    selectedTrackId = null
+                                    onSelectClip(null)
+                                },
                                 onSeek = onSeek,
                                 onSelectProperty = onSelectProperty,
                                 onMoveClipTiming = onMoveClipTiming,
@@ -1281,6 +1432,52 @@ fun TimelineView(
         )
     }
 
+    val trackToDelete = deletingTrackConfirm
+    if (trackToDelete != null) {
+        val deleteLabel = trackToDelete.name.ifBlank { trackToDelete.type.label }
+        val clipCount = trackToDelete.clips.size
+        AlertDialog(
+            onDismissRequest = { deletingTrackConfirm = null },
+            containerColor = palette.surface,
+            titleContentColor = palette.textPrimary,
+            textContentColor = palette.textPrimary,
+            title = { Text("Delete Layer") },
+            text = {
+                Text(
+                    text = if (clipCount > 0) {
+                        "Delete \"$deleteLabel\" and its $clipCount clip${if (clipCount == 1) "" else "s"}?"
+                    } else {
+                        "Delete empty layer \"$deleteLabel\"?"
+                    },
+                    color = palette.textSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteTrack(trackToDelete.id)
+                        if (selectedTrackId == trackToDelete.id) {
+                            selectedTrackId = null
+                        }
+                        deletingTrackConfirm = null
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.danger,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier.testTag("confirm_delete_layer_button")
+                ) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingTrackConfirm = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
     if (showLayersDialog) {
         LayersOrderDialog(
             project = project,
@@ -1608,9 +1805,57 @@ internal fun computeMagneticSnapTime(
     return bestStart.coerceAtLeast(0L) to guideMs
 }
 
+internal fun resolveDropTargetTrackId(
+    originTrack: Track,
+    clipType: ClipType,
+    offsetYPx: Float,
+    allTracks: List<Track>,
+    expandedEffectTrackIds: Set<String>,
+    density: Float
+): String {
+    val originIdx = allTracks.indexOfFirst { it.id == originTrack.id }
+    if (originIdx < 0) return originTrack.id
+
+    val rowSpacingPx = 2f * density
+    val baseRowPx = 52f * density
+
+    fun trackBlockHeightPx(t: Track): Float {
+        val fxCount = t.clips.sumOf { it.effects.size }
+        val fxPx = if (t.id in expandedEffectTrackIds) {
+            (fxCount.coerceAtLeast(1) * 26 + 8) * density
+        } else 0f
+        return baseRowPx + fxPx + rowSpacingPx
+    }
+
+    var cursorY = 0f
+    var originCenterY = 0f
+    val ranges = allTracks.mapIndexed { idx, t ->
+        val blockStart = cursorY
+        val clipCenter = blockStart + baseRowPx / 2f
+        if (idx == originIdx) originCenterY = clipCenter
+        val blockH = trackBlockHeightPx(t)
+        cursorY += blockH
+        t to (blockStart to (blockStart + blockH))
+    }
+
+    val targetY = (originCenterY + offsetYPx).coerceIn(0f, (cursorY - 1f).coerceAtLeast(0f))
+    val hoveredTrack = ranges.firstOrNull { (_, range) ->
+        targetY >= range.first && targetY < range.second
+    }?.first ?: return originTrack.id
+
+    val isAudioClip = clipType == ClipType.AUDIO
+    val isAudioTarget = hoveredTrack.type == TrackType.AUDIO
+    return if (isAudioClip == isAudioTarget) hoveredTrack.id else originTrack.id
+}
+
 @Composable
 private fun TrackRow(
     track: Track,
+    allTracks: List<Track>,
+    expandedEffectTrackIds: Set<String>,
+    isSelectedTrack: Boolean,
+    isDropTarget: Boolean,
+    isDraggingSourceTrack: Boolean,
     projectDurationMs: Long,
     currentTimeMsFlow: StateFlow<Long>?,
     fallbackTimeMs: Long,
@@ -1621,10 +1866,13 @@ private fun TrackRow(
     isMagneticSnapEnabled: Boolean,
     allClipEdges: List<Triple<String, Long, Long>>,
     onSnapGuideChange: (Long?) -> Unit,
+    onDraggingTrackStateChange: (sourceTrackId: String?, targetTrackId: String?) -> Unit,
     onMoveClip: (String, Long) -> Unit,
+    onMoveClipToTrack: (String, String, Long) -> Unit,
     onOpenTransitionEditor: (String) -> Unit,
     onEditLayerClip: (String) -> Unit,
     onSelectClip: (String?) -> Unit,
+    onClearSelection: () -> Unit,
     onSeek: (Long) -> Unit,
     onSelectProperty: (AnimatableProperty) -> Unit,
     onMoveClipTiming: (String, Long, Long) -> Unit,
@@ -1636,11 +1884,19 @@ private fun TrackRow(
     val trackStroke = themedTrackStrokeColor(track.type, palette)
     val clipShape = RoundedCornerShape((uiConfig.cornerRadiusDp * 0.45f).dp)
     Surface(
-        color = trackFill.copy(alpha = 0.18f),
+        color = when {
+            isDropTarget -> palette.accentPrimary.copy(alpha = 0.24f)
+            isSelectedTrack -> palette.accentPrimary.copy(alpha = 0.16f)
+            else -> trackFill.copy(alpha = 0.18f)
+        },
         modifier = Modifier
             .fillMaxWidth()
             .height(52.dp)
-            .border(0.8.dp, palette.divider)
+            .zIndex(if (isDraggingSourceTrack) 20f else 0f)
+            .border(
+                width = if (isDropTarget || isSelectedTrack) 1.5.dp else 0.8.dp,
+                color = if (isDropTarget || isSelectedTrack) palette.accentPrimary else palette.divider
+            )
     ) {
         Box(
             modifier = Modifier
@@ -1649,7 +1905,7 @@ private fun TrackRow(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
                 ) {
-                    onSelectClip(null)
+                    onClearSelection()
                 }
         ) {
             val context = LocalContext.current
@@ -1657,6 +1913,8 @@ private fun TrackRow(
                 var dragTargetStartMs by remember(clip.id) {
                     mutableLongStateOf(clip.startTimeMs)
                 }
+                var dragOffsetYPx by remember(clip.id) { mutableFloatStateOf(0f) }
+                var dragTargetTrackId by remember(clip.id) { mutableStateOf(track.id) }
                 var trimStartMs by remember(clip.id) {
                     mutableLongStateOf(clip.startTimeMs)
                 }
@@ -1668,13 +1926,18 @@ private fun TrackRow(
                 var isTrimmingRight by remember(clip.id) { mutableStateOf(false) }
 
                 val currentClip by rememberUpdatedState(clip)
+                val currentTrack by rememberUpdatedState(track)
+                val currentAllTracks by rememberUpdatedState(allTracks)
+                val currentExpandedEffectTrackIds by rememberUpdatedState(expandedEffectTrackIds)
                 val currentPxPerSecond by rememberUpdatedState(pxPerSecond)
                 val currentProjectDurationMs by rememberUpdatedState(projectDurationMs)
                 val currentAllClipEdges by rememberUpdatedState(allClipEdges)
                 val currentIsMagneticSnapEnabled by rememberUpdatedState(isMagneticSnapEnabled)
                 val currentPlayheadTimeProvider by rememberUpdatedState(playheadTimeProvider)
                 val currentOnSnapGuideChange by rememberUpdatedState(onSnapGuideChange)
+                val currentOnDraggingTrackStateChange by rememberUpdatedState(onDraggingTrackStateChange)
                 val currentOnMoveClip by rememberUpdatedState(onMoveClip)
+                val currentOnMoveClipToTrack by rememberUpdatedState(onMoveClipToTrack)
                 val currentOnMoveClipTiming by rememberUpdatedState(onMoveClipTiming)
                 val currentOnSelectClip by rememberUpdatedState(onSelectClip)
 
@@ -1733,6 +1996,10 @@ private fun TrackRow(
                         .offset(x = clipStartXDp)
                         .width(clipWidthDp)
                         .height(48.dp)
+                        .zIndex(if (isDragging) 10f else if (isSelected) 2f else 0f)
+                        .graphicsLayer {
+                            translationY = if (isDragging) dragOffsetYPx else 0f
+                        }
                         .padding(vertical = 2.dp)
                 ) {
                     Surface(
@@ -1750,33 +2017,53 @@ private fun TrackRow(
                             .pointerInput(clip.id) {
                                 var startOriginMs = 0L
                                 var accumMs = 0f
+                                var accumY = 0f
                                 detectDragGestures(
                                     onDragStart = {
                                         val c = currentClip
+                                        val origin = currentTrack
                                         startOriginMs = c.startTimeMs
                                         accumMs = 0f
+                                        accumY = 0f
                                         dragTargetStartMs = startOriginMs
+                                        dragOffsetYPx = 0f
+                                        dragTargetTrackId = origin.id
                                         isDragging = true
+                                        currentOnDraggingTrackStateChange(origin.id, null)
                                         currentOnSelectClip(c.id)
                                     },
                                     onDragEnd = {
                                         val c = currentClip
-                                        if (isDragging && dragTargetStartMs != c.startTimeMs) {
-                                            currentOnMoveClip(c.id, dragTargetStartMs)
+                                        val origin = currentTrack
+                                        if (isDragging) {
+                                            if (dragTargetTrackId != origin.id) {
+                                                currentOnMoveClipToTrack(c.id, dragTargetTrackId, dragTargetStartMs)
+                                            } else if (dragTargetStartMs != c.startTimeMs) {
+                                                currentOnMoveClip(c.id, dragTargetStartMs)
+                                            }
                                         }
                                         isDragging = false
+                                        dragOffsetYPx = 0f
+                                        dragTargetTrackId = origin.id
+                                        currentOnDraggingTrackStateChange(null, null)
                                         currentOnSnapGuideChange(null)
                                     },
                                     onDragCancel = {
+                                        val origin = currentTrack
                                         isDragging = false
+                                        dragOffsetYPx = 0f
+                                        dragTargetTrackId = origin.id
                                         dragTargetStartMs = currentClip.startTimeMs
+                                        currentOnDraggingTrackStateChange(null, null)
                                         currentOnSnapGuideChange(null)
                                     },
                                     onDrag = { change, dragAmount ->
                                         change.consume()
                                         val c = currentClip
+                                        val origin = currentTrack
                                         val pxSec = currentPxPerSecond * density
                                         accumMs += (dragAmount.x / pxSec) * 1000f
+                                        accumY += dragAmount.y
                                         val rawStart = (startOriginMs + accumMs.roundToLong()).coerceAtLeast(0L)
                                         val (snapped, guide) = computeMagneticSnapTime(
                                             rawStartMs = rawStart,
@@ -1787,7 +2074,18 @@ private fun TrackRow(
                                             allClipEdges = currentAllClipEdges,
                                             enabled = currentIsMagneticSnapEnabled
                                         )
+                                        val targetId = resolveDropTargetTrackId(
+                                            originTrack = origin,
+                                            clipType = c.type,
+                                            offsetYPx = accumY,
+                                            allTracks = currentAllTracks,
+                                            expandedEffectTrackIds = currentExpandedEffectTrackIds,
+                                            density = density
+                                        )
                                         dragTargetStartMs = snapped
+                                        dragOffsetYPx = accumY
+                                        dragTargetTrackId = targetId
+                                        currentOnDraggingTrackStateChange(origin.id, targetId.takeIf { it != origin.id })
                                         currentOnSnapGuideChange(guide)
                                     }
                                 )

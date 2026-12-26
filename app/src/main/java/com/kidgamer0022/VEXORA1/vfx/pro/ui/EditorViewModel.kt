@@ -3243,6 +3243,39 @@ class EditorViewModel(
         }
     }
 
+    fun moveClipToTrackWithMagneticSnap(clipId: String, targetTrackId: String, rawStartTimeMs: Long) {
+        val proj = currentProject.value
+        val targetClip = proj.findClip(clipId) ?: return
+        val sourceTrack = proj.findTrackForClip(clipId) ?: return
+        val targetTrack = proj.tracks.find { it.id == targetTrackId } ?: return
+        val edges = proj.tracks.flatMap { it.clips }.map { Triple(it.id, it.startTimeMs, it.endTimeMs) }
+        val (snappedStart, _) = computeMagneticSnapTime(
+            rawStartMs = rawStartTimeMs,
+            clipDurationMs = targetClip.durationMs,
+            clipId = clipId,
+            playheadTimeMs = playbackEngine.currentTimeMs.value,
+            projectDurationMs = proj.durationMs,
+            allClipEdges = edges,
+            enabled = _isMagneticSnapEnabled.value
+        )
+        if (sourceTrack.id == targetTrack.id) {
+            if (snappedStart != targetClip.startTimeMs) {
+                repository.moveClipTime(clipId, snappedStart)
+                playbackEngine.setDuration(currentProject.value.durationMs)
+                syncCurrentProjectToCloud()
+            }
+            return
+        }
+        val moved = repository.moveClipToTrack(clipId, targetTrackId, snappedStart)
+        if (moved) {
+            playbackEngine.setDuration(currentProject.value.durationMs)
+            _undoToastMessage.value = "Moved '${targetClip.title}' to '${targetTrack.name}'"
+            syncCurrentProjectToCloud()
+        } else {
+            _undoToastMessage.value = "Cannot move clip onto '${targetTrack.name}'"
+        }
+    }
+
     fun toggleRamPreview() {
         val next = !_ramPreviewEnabled.value
         ramCacheJob?.cancel()

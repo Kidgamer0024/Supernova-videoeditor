@@ -1009,6 +1009,9 @@ fun EditorScreen(
                                 ramCacheProgress = ramCacheProgress,
                                 onToggleRamPreview = { viewModel.toggleRamPreview() },
                                 onMoveClip = { id, newStartMs -> viewModel.moveClipWithMagneticSnap(id, newStartMs) },
+                                onMoveClipToTrack = { id, targetTrackId, newStartMs ->
+                                    viewModel.moveClipToTrackWithMagneticSnap(id, targetTrackId, newStartMs)
+                                },
                                 onOpenTransitionEditor = { id -> viewModel.openTransitionEditor(id) },
                                 onEditLayerClip = openLayerEditDialog,
                                 onMoveTrackUp = { id -> viewModel.moveTrackUp(id) },

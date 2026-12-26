@@ -915,30 +915,6 @@ fun ProfessionalWorkspace(
                             }
 
                             Surface(
-                                color = palette.cardBg,
-                                shape = uiConfig.chipShape,
-                                border = BorderStroke(strokeWidth, palette.border),
-                                modifier = Modifier
-                                    .clip(uiConfig.chipShape)
-                                    .clickable { openLayersTrigger++ }
-                                    .testTag("pro_tl_layers_btn")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.Layers,
-                                        contentDescription = "Layer Order",
-                                        tint = palette.accentPrimary,
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                    Text("Layers", color = palette.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                                }
-                            }
-
-                            Surface(
                                 color = palette.accentPrimary.copy(alpha = 0.14f),
                                 shape = uiConfig.chipShape,
                                 border = BorderStroke(strokeWidth, palette.accentPrimary.copy(alpha = 0.55f)),
@@ -1000,6 +976,9 @@ fun ProfessionalWorkspace(
                         ramCacheProgress = ramCacheProgress,
                         onToggleRamPreview = { viewModel.toggleRamPreview() },
                         onMoveClip = { id, newStartMs -> viewModel.moveClipWithMagneticSnap(id, newStartMs) },
+                        onMoveClipToTrack = { id, targetTrackId, newStartMs ->
+                            viewModel.moveClipToTrackWithMagneticSnap(id, targetTrackId, newStartMs)
+                        },
                         onOpenTransitionEditor = { id -> viewModel.openTransitionEditor(id) },
                         onEditLayerClip = onEditLayerClip,
                         onMoveTrackUp = { id -> viewModel.moveTrackUp(id) },
